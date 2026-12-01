@@ -532,7 +532,7 @@ export class ArenaRenderer {
         }
         ctx.globalAlpha = 1;
       }
-      this._drawStickman(ctx, p, p.id === localPlayerId);
+      this._drawStickman(ctx, p, p.id === localPlayerId, snap.tick);
     }
 
     // Projectiles
@@ -630,7 +630,7 @@ export class ArenaRenderer {
     ctx.restore();
   }
 
-  _drawStickman(ctx, p, isLocal) {
+  _drawStickman(ctx, p, isLocal, tick = 0) {
     const s = p.scale || 1;
     const color = p.hitFlashTicks > 0 ? '#ffffff' : p.color;
 
@@ -717,6 +717,22 @@ export class ArenaRenderer {
       ctx.fillStyle = '#ff2a55';
       ctx.font = '900 10px sans-serif';
       ctx.fillText('ALVO', 0, -40 * s);
+    }
+
+    // Bouncing indicator arrow above the local player
+    if (isLocal && !p.isClone) {
+      const bob = Math.sin(tick * 0.16) * 4;
+      const baseY = (p.isPublicEnemy ? -54 : -42) * s + bob;
+      ctx.beginPath();
+      ctx.moveTo(0, baseY);
+      ctx.lineTo(-8, baseY - 12);
+      ctx.lineTo(8, baseY - 12);
+      ctx.closePath();
+      ctx.fillStyle = '#ffe600';
+      ctx.fill();
+      ctx.strokeStyle = '#080a0f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
 
     ctx.restore();
