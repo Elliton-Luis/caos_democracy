@@ -308,15 +308,12 @@ export class GameSimulation {
     this.spawnRandomPickup();
     this.spawnRandomPickup();
 
-    if (this.trainingMode) {
-      this.phase = 'playing';
-      this.phaseTimerTicks = 0;
-      this.roundStartTick = this.tick;
-    } else if (this.skipRuleVote) {
-      this.phase = 'countdown';
-      this.phaseTimerTicks = MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
+    if (this.skipRuleVote) {
+      this.phase = this.trainingMode ? 'playing' : 'countdown';
+      this.phaseTimerTicks = this.trainingMode ? 0 : MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
       this.roundStartTick = this.tick + this.phaseTimerTicks;
     } else {
+      // First thing players decide at the start of every round is the Round Rules!
       this.phase = 'rule_vote';
       this.phaseTimerTicks = MATCH_DEFAULTS.ruleVoteSeconds * TICK_RATE;
       this.voting.startRuleVote(this, MATCH_DEFAULTS.ruleVoteSeconds);

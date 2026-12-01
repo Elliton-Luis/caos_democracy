@@ -103,6 +103,21 @@ export function randomAppearance(rng = Math.random) {
   };
 }
 
+function _roundedRect(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 /**
  * Draws a stylized, expressive geometric character on any Canvas 2D context.
  * Used both in the Arena and in the Character Creator live preview.
@@ -176,8 +191,7 @@ export function drawCharacter(ctx, p, opts = {}) {
   ctx.fillStyle = outfitCol;
   ctx.strokeStyle = '#090b10';
   ctx.lineWidth = 2.4 * s;
-  ctx.beginPath();
-  ctx.roundRect(-8.5 * s, -5 * s, 17 * s, 17 * s, 5 * s);
+  _roundedRect(ctx, -8.5 * s, -5 * s, 17 * s, 17 * s, 5 * s);
   ctx.fill();
   ctx.stroke();
 
@@ -256,8 +270,7 @@ export function drawCharacter(ctx, p, opts = {}) {
     ctx.fillStyle = hairCol;
     ctx.strokeStyle = '#090b10';
     ctx.lineWidth = 2 * s;
-    ctx.beginPath();
-    ctx.roundRect(-11 * s, headY - 4 * s, 22 * s, 21 * s, 7 * s);
+    _roundedRect(ctx, -11 * s, headY - 4 * s, 22 * s, 21 * s, 7 * s);
     ctx.fill();
     ctx.stroke();
   }

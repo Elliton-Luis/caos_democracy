@@ -242,12 +242,12 @@ function initStaticUI() {
   syncAvatarInputsFromSettings();
 
   $('av-hair').onchange = (e) => { settings.appearance.hair = e.target.value; syncAppearanceChange(); };
-  $('av-hair-color').oninput = (e) => { settings.appearance.hairColor = e.target.value; syncAppearanceChange(); };
+  $('av-hair-color').oninput = $('av-hair-color').onchange = (e) => { settings.appearance.hairColor = e.target.value; syncAppearanceChange(); };
   $('av-acc').onchange = (e) => { settings.appearance.accessory = e.target.value; syncAppearanceChange(); };
   $('av-outfit').onchange = (e) => { settings.appearance.outfit = e.target.value; syncAppearanceChange(); };
-  $('av-outfit-color').oninput = (e) => { settings.appearance.outfitColor = e.target.value; syncAppearanceChange(); };
+  $('av-outfit-color').oninput = $('av-outfit-color').onchange = (e) => { settings.appearance.outfitColor = e.target.value; syncAppearanceChange(); };
   $('av-face').onchange = (e) => { settings.appearance.face = e.target.value; syncAppearanceChange(); };
-  $('av-skin-color').oninput = (e) => { settings.appearance.skinColor = e.target.value; syncAppearanceChange(); };
+  $('av-skin-color').oninput = $('av-skin-color').onchange = (e) => { settings.appearance.skinColor = e.target.value; syncAppearanceChange(); };
 
   $('btn-open-avatar').onclick = () => { syncAvatarInputsFromSettings(); $('modal-avatar').classList.remove('hidden'); };
   $('btn-lobby-avatar').onclick = () => { syncAvatarInputsFromSettings(); $('modal-avatar').classList.remove('hidden'); };
