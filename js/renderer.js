@@ -20,11 +20,24 @@ export class ArenaRenderer {
     this.flashColor = '#ffffff';
     this.coneEffects = [];
     this.ringEffects = [];
+    this.tracerEffects = [];
+    this.seenTracerIds = new Set();
+    this.sawEffects = [];
     this.camera = new Camera();
   }
 
   updateSettings(settings) {
     this.settings = settings;
+  }
+
+  resetEffects() {
+    this.tracerEffects = [];
+    this.sawEffects = [];
+    this.particles = [];
+    this.coneEffects = [];
+    this.ringEffects = [];
+    this.trails.clear();
+    this.seenTracerIds.clear();
   }
 
   ingestVisualEvents(events) {
@@ -43,6 +56,17 @@ export class ArenaRenderer {
         this._spawnBurst(ev.x, ev.y, ev.color || '#ffffff', count, ev.type === 'elim' ? 380 : 220);
       } else if (ev.type === 'cone') {
         this.coneEffects.push({ x: ev.x, y: ev.y, angle: ev.angle, range: ev.range, color: ev.color, ttl: 7 });
+      } else if (ev.type === 'tracer') {
+        if (ev.eventId != null) {
+          if (this.seenTracerIds.has(ev.eventId)) continue;
+          this.seenTracerIds.add(ev.eventId);
+          if (this.seenTracerIds.size > 512) this.seenTracerIds.delete(this.seenTracerIds.values().next().value);
+        }
+        this.tracerEffects.push({ ...ev, life: 0.34, maxLife: 0.34 });
+        if (this.tracerEffects.length > 64) this.tracerEffects.shift();
+      } else if (ev.type === 'saw') {
+        this.sawEffects.push({ ...ev, life: 0.13 });
+        if (this.sawEffects.length > 24) this.sawEffects.shift();
       } else if (ev.type === 'wind_puff') {
         this._spawnBurst(ev.x, ev.y, ev.color || '#00e5ff', this.settings.reduceParticles ? 1 : 3, 140);
       } else if (ev.type === 'grav_ring') {
@@ -117,6 +141,12 @@ export class ArenaRenderer {
       rg.alpha -= dtSec * 2.8;
       if (rg.alpha <= 0) this.ringEffects.splice(i, 1);
     }
+    for (const effects of [this.tracerEffects, this.sawEffects]) {
+      for (let i = effects.length - 1; i >= 0; i--) {
+        effects[i].life -= dtSec;
+        if (effects[i].life <= 0) effects.splice(i, 1);
+      }
+    }
 
     // Clear full viewport
     ctx.fillStyle = '#05070b';
@@ -137,21 +167,10 @@ export class ArenaRenderer {
     ctx.scale(scale, scale);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // Arena background + subtle grid
-    ctx.fillStyle = theme.bg;
-    ctx.fillRect(0, 0, mapCfg.width || ARENA_WIDTH, mapCfg.height || ARENA_HEIGHT);
-    ctx.strokeStyle = theme.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= (mapCfg.width || ARENA_WIDTH); x += 64) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, mapCfg.height || ARENA_HEIGHT);
-    }
-    for (let y = 0; y <= (mapCfg.height || ARENA_HEIGHT); y += 64) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(mapCfg.width || ARENA_WIDTH, y);
-    }
-    ctx.stroke();
+    // Atmospheric minimalist arena background + per-map architectural backdrop
+    this._drawArenaBackdrop(ctx, mapCfg, theme, snap.tick);
+
+    if (mapCfg.id === 'industrial') this._drawIndustrialBackdrop(ctx, mapCfg);
 
     // Wind lines indicator
     if (snap.mods && Math.abs(snap.mods.windForce) > 30) {
@@ -194,18 +213,78 @@ export class ArenaRenderer {
       const px = p.x + (p.quakeX || 0);
       const py = p.y + (p.quakeY || 0);
 
+      if (p.isBarrier) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(125, 30, 38, 0.55)';
+        ctx.fillRect(px, py, p.w, p.h);
+        const edgeX = p.id.endsWith('left') ? px + p.w : px;
+        ctx.fillStyle = '#ff5262';
+        ctx.fillRect(edgeX - 4, py, 8, p.h);
+        ctx.strokeStyle = '#ffd15b';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([16, 12]);
+        ctx.beginPath();
+        ctx.moveTo(edgeX, py);
+        ctx.lineTo(edgeX, py + p.h);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
       let alpha = 1;
       if (p.collapseState === 'warning') {
         alpha = (snap.tick % 8 < 4) ? 0.45 : 0.95;
       }
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = p.passable ? theme.passable : theme.plat;
+
+      // Subtle drop shadow underneath platform for depth
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fillRect(px + 3, py + 5, p.w, p.h);
+
+      // Platform body with subtle top-to-bottom bevel gradient
+      const baseCol = p.passable ? theme.passable : theme.plat;
+      ctx.fillStyle = baseCol;
       ctx.fillRect(px, py, p.w, p.h);
 
-      // Top highlight bar
-      ctx.fillStyle = p.collapseState === 'warning' ? '#ff3b5c' : (p.conveyor ? '#ffe600' : theme.platTop);
+      const bevel = ctx.createLinearGradient(px, py, px, py + p.h);
+      bevel.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+      bevel.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
+      bevel.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+      ctx.fillStyle = bevel;
+      ctx.fillRect(px, py, p.w, p.h);
+
+      // Subtle dark outline
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 0.5, py + 0.5, Math.max(0, p.w - 1), Math.max(0, p.h - 1));
+
+      if (mapCfg.id === 'industrial') {
+        if (p.id.includes('crate') || p.id.includes('cover') || p.id.includes('machine')) {
+          ctx.strokeStyle = 'rgba(233, 187, 109, 0.28)';
+          ctx.beginPath();
+          ctx.moveTo(px + 8, py + 8);
+          ctx.lineTo(px + p.w - 8, py + p.h - 8);
+          ctx.moveTo(px + p.w - 8, py + 8);
+          ctx.lineTo(px + 8, py + p.h - 8);
+          ctx.stroke();
+        } else if (p.passable && p.w > 100) {
+          ctx.fillStyle = 'rgba(10,18,24,0.4)';
+          for (let bolt = px + 18; bolt < px + p.w - 8; bolt += 42) ctx.fillRect(bolt, py + 8, 18, 3);
+        }
+      } else if (!p.passable && p.w >= 120 && !p.isWall) {
+        // Minimalist corner bolts on solid decks
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.fillRect(px + 10, py + p.h - 9, 4, 4);
+        ctx.fillRect(px + p.w - 14, py + p.h - 9, 4, 4);
+      }
+
+      // Crisp glowing top trim bar
+      const topCol = p.collapseState === 'warning' ? '#ff3b5c' : (p.conveyor ? '#ffe600' : theme.platTop);
+      ctx.fillStyle = topCol;
       ctx.fillRect(px, py, p.w, 4);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(px, py, p.w, 1.5);
 
       // Conveyor arrows
       if (p.conveyor) {
@@ -593,6 +672,59 @@ export class ArenaRenderer {
       ctx.restore();
     }
 
+    // Hitscan is simulated instantly by the host; render its actual clipped path.
+    for (const shot of this.tracerEffects) {
+      const alpha = Math.min(1, shot.life / 0.16);
+      const dx = shot.x2 - shot.x;
+      const dy = shot.y2 - shot.y;
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 28));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = shot.color || '#ffbd59';
+      ctx.lineWidth = shot.heavy ? 9 : 7;
+      ctx.beginPath();
+      for (let i = 0; i < steps; i++) {
+        const a = i / steps;
+        const b = (i + 1) / steps;
+        if (!visible(shot.x + dx * (a + b) * 0.5, shot.y + dy * (a + b) * 0.5)) continue;
+        ctx.moveTo(shot.x + dx * a, shot.y + dy * a);
+        ctx.lineTo(shot.x + dx * b, shot.y + dy * b);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = '#fff9df';
+      ctx.lineWidth = shot.heavy ? 4 : 3;
+      ctx.stroke();
+      if (visible(shot.x, shot.y)) {
+        ctx.fillStyle = '#fff5cc';
+        ctx.beginPath();
+        ctx.arc(shot.x + (dx / (Math.hypot(dx, dy) || 1)) * 22, shot.y + (dy / (Math.hypot(dx, dy) || 1)) * 22, shot.heavy ? 9 : 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const nearEnd = Math.max(0, 1 - 5 / (Math.hypot(dx, dy) || 1));
+      if (shot.impact && visible(shot.x + dx * nearEnd, shot.y + dy * nearEnd)) {
+        ctx.fillStyle = shot.hitPlayer ? '#ff6b65' : '#fff0b0';
+        ctx.beginPath();
+        ctx.arc(shot.x2, shot.y2, shot.hitPlayer ? 7 : 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    for (const saw of this.sawEffects) {
+      if (!visible(saw.x, saw.y)) continue;
+      ctx.save();
+      ctx.translate(saw.x, saw.y);
+      ctx.rotate(saw.angle);
+      ctx.globalAlpha = Math.min(1, saw.life / 0.13);
+      ctx.strokeStyle = saw.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(48, 0, 16, -1.1, 1.1);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Explosion / gravity rings
     for (const rg of this.ringEffects) {
       if (!visible(rg.x, rg.y)) continue;
@@ -636,7 +768,7 @@ export class ArenaRenderer {
     }
 
     // Safe Zone Shrink (Inflação Imobiliária + Morte Súbita)
-    const shrink = ((snap.hazards && snap.hazards.eventShrink) || 0) + ((snap.hazards && snap.hazards.suddenDeathShrink) || 0);
+    const shrink = (snap.hazards && snap.hazards.suddenDeathShrink) || 0;
     if (shrink > 1) {
       const left = mapCfg.bounds.left + shrink;
       const right = mapCfg.bounds.right - shrink;
@@ -811,6 +943,247 @@ export class ArenaRenderer {
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+
+  _drawArenaBackdrop(ctx, mapCfg, theme, tick) {
+    const W = mapCfg.width || ARENA_WIDTH;
+    const H = mapCfg.height || ARENA_HEIGHT;
+    const id = mapCfg.id || 'laboratorio';
+
+    // 1. Rich atmospheric vertical gradient per arena
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    if (id === 'fabrica') {
+      grad.addColorStop(0, '#140d0a');
+      grad.addColorStop(0.55, '#1d120d');
+      grad.addColorStop(1, '#2b150c');
+    } else if (id === 'abismo') {
+      grad.addColorStop(0, '#070512');
+      grad.addColorStop(0.6, '#100a24');
+      grad.addColorStop(1, '#240b2c');
+    } else if (id === 'elevador') {
+      grad.addColorStop(0, '#061114');
+      grad.addColorStop(0.5, '#0b1e24');
+      grad.addColorStop(1, '#071418');
+    } else if (id === 'gambiarra') {
+      grad.addColorStop(0, '#141007');
+      grad.addColorStop(0.55, '#1c160a');
+      grad.addColorStop(1, '#100c05');
+    } else if (id === 'industrial') {
+      grad.addColorStop(0, theme.bg);
+      grad.addColorStop(1, '#091016');
+    } else {
+      // O Laboratório — sleek deep blue-slate sci-fi stage
+      grad.addColorStop(0, '#090e18');
+      grad.addColorStop(0.5, '#0f1829');
+      grad.addColorStop(1, '#080c15');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Soft center-stage radial spotlight so the playspace has depth
+    const spot = ctx.createRadialGradient(W * 0.5, H * 0.44, 40, W * 0.5, H * 0.48, Math.max(W, H) * 0.62);
+    if (id === 'fabrica') {
+      spot.addColorStop(0, 'rgba(255, 149, 0, 0.09)');
+    } else if (id === 'abismo') {
+      spot.addColorStop(0, 'rgba(199, 125, 255, 0.1)');
+    } else if (id === 'elevador') {
+      spot.addColorStop(0, 'rgba(0, 245, 212, 0.08)');
+    } else if (id === 'gambiarra') {
+      spot.addColorStop(0, 'rgba(255, 230, 0, 0.07)');
+    } else {
+      spot.addColorStop(0, 'rgba(86, 216, 255, 0.09)');
+    }
+    spot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, W, H);
+
+    // 3. Subtle minimalist grid (faint & clean)
+    ctx.save();
+    ctx.strokeStyle = theme.grid;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 64) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+    }
+    for (let y = 0; y <= H; y += 64) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Clean architectural silhouette details unique to each arena
+    ctx.save();
+    if (id === 'laboratorio') {
+      // Sleek observation windows & subtle central containment ring
+      ctx.fillStyle = 'rgba(86, 216, 255, 0.035)';
+      ctx.strokeStyle = 'rgba(86, 216, 255, 0.09)';
+      ctx.lineWidth = 2;
+      for (const wx of [110, 910]) {
+        ctx.fillRect(wx, 110, 260, 170);
+        ctx.strokeRect(wx, 110, 260, 170);
+        ctx.beginPath();
+        ctx.moveTo(wx + 130, 110);
+        ctx.lineTo(wx + 130, 280);
+        ctx.stroke();
+      }
+      // Subtle holographic ring in center
+      ctx.strokeStyle = 'rgba(86, 216, 255, 0.08)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.47, 175, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([12, 16]);
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.47, 145, tick * 0.004, tick * 0.004 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Subtle diagonal light shafts
+      ctx.fillStyle = 'rgba(86, 216, 255, 0.025)';
+      ctx.beginPath();
+      ctx.moveTo(320, 0); ctx.lineTo(440, 0); ctx.lineTo(260, H); ctx.lineTo(140, H);
+      ctx.moveTo(840, 0); ctx.lineTo(960, 0); ctx.lineTo(780, H); ctx.lineTo(660, H);
+      ctx.fill();
+    } else if (id === 'fabrica') {
+      // Slow rotating minimalist background gears + furnace glow
+      const drawGear = (cx, cy, r, teeth, rot) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.strokeStyle = 'rgba(255, 149, 0, 0.08)';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 149, 0, 0.08)';
+        for (let i = 0; i < teeth; i++) {
+          const a = (i / teeth) * Math.PI * 2;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillRect(r - 2, -6, 14, 12);
+          ctx.restore();
+        }
+        ctx.restore();
+      };
+      drawGear(230, 260, 95, 10, tick * 0.006);
+      drawGear(1050, 290, 115, 12, -tick * 0.005);
+      drawGear(640, 180, 68, 8, tick * 0.009);
+      // Warm bottom glow
+      const glow = ctx.createLinearGradient(0, H - 150, 0, H);
+      glow.addColorStop(0, 'rgba(255, 80, 10, 0)');
+      glow.addColorStop(1, 'rgba(255, 80, 10, 0.14)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, H - 150, W, 150);
+    } else if (id === 'abismo') {
+      // Distant floating monolith silhouettes & minimalist twinkling stars
+      ctx.fillStyle = 'rgba(199, 125, 255, 0.05)';
+      ctx.fillRect(110, 140, 48, 360);
+      ctx.fillRect(1120, 110, 56, 400);
+      ctx.fillRect(590, 60, 100, 110);
+      for (let i = 0; i < 34; i++) {
+        const sx = ((i * 197 + 43) % (W - 40)) + 20;
+        const sy = ((i * 131 + 29) % (H - 180)) + 20;
+        const twinkle = 0.18 + 0.22 * Math.sin(tick * 0.05 + i);
+        ctx.fillStyle = `rgba(225, 200, 255, ${twinkle})`;
+        ctx.fillRect(sx, sy, 2.5, 2.5);
+      }
+    } else if (id === 'elevador') {
+      // Vertical shaft cables & sleek floor markers
+      ctx.strokeStyle = 'rgba(0, 245, 212, 0.09)';
+      ctx.lineWidth = 2;
+      for (const cx of [260, 475, 805, 1020]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, 0);
+        ctx.lineTo(cx, H);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(0, 245, 212, 0.08)';
+      ctx.font = '900 42px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('03', 640, 145);
+      ctx.fillText('02', 640, 355);
+      ctx.fillText('01', 640, 545);
+    } else if (id === 'gambiarra') {
+      // Diagonal scaffolding trusses
+      ctx.strokeStyle = 'rgba(255, 230, 0, 0.06)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let x = 80; x < W - 80; x += 220) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 120, H);
+        ctx.moveTo(x + 120, 0);
+        ctx.lineTo(x, H);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 5. Subtle outer vignette framing the stage
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.42, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(0, 0, 0, 0.36)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  _drawIndustrialBackdrop(ctx, map) {
+    ctx.save();
+    for (const zone of map.zones || []) {
+      ctx.fillStyle = zone.color;
+      ctx.fillRect(zone.x, 45, zone.w, 655);
+      ctx.fillStyle = 'rgba(7, 12, 18, 0.36)';
+      ctx.fillRect(zone.x + 14, 95, zone.w - 28, 560);
+      ctx.fillStyle = 'rgba(195, 217, 218, 0.35)';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(zone.label, zone.x + zone.w / 2, 345);
+      ctx.fillStyle = 'rgba(152, 203, 207, 0.09)';
+      for (let x = zone.x + 55; x < zone.x + zone.w - 65; x += 120) {
+        ctx.fillRect(x, 180, 78, 104);
+        ctx.fillStyle = 'rgba(8, 14, 18, 0.45)';
+        ctx.fillRect(x + 37, 180, 4, 104);
+        ctx.fillRect(x, 229, 78, 4);
+        ctx.fillStyle = 'rgba(152, 203, 207, 0.09)';
+      }
+      ctx.fillStyle = '#18242a';
+      ctx.fillRect(zone.x, 49, 8, 650);
+      ctx.fillRect(zone.x + zone.w - 8, 49, 8, 650);
+      ctx.fillStyle = 'rgba(8, 15, 20, 0.42)';
+      ctx.fillRect(zone.x + zone.w * 0.35, 385, zone.w * 0.3, 120);
+      ctx.strokeStyle = 'rgba(126, 170, 171, 0.18)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(zone.x + zone.w * 0.35, 385, zone.w * 0.3, 120);
+      ctx.fillStyle = 'rgba(238, 179, 81, 0.35)';
+      for (let light = 0; light < 3; light++) ctx.fillRect(zone.x + zone.w * 0.4 + light * 18, 468, 8, 5);
+    }
+    // Repeated pipework ties the rooms together and gives the upper route context.
+    ctx.strokeStyle = '#647277';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(24, 65);
+    ctx.lineTo(map.width - 24, 65);
+    ctx.moveTo(24, 748);
+    ctx.lineTo(map.width - 24, 748);
+    ctx.stroke();
+    ctx.strokeStyle = '#263239';
+    ctx.lineWidth = 4;
+    for (let x = 100; x < map.width; x += 200) {
+      ctx.beginPath();
+      ctx.moveTo(x, 56);
+      ctx.lineTo(x, 74);
+      ctx.moveTo(x, 739);
+      ctx.lineTo(x, 757);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(4, 9, 13, 0.56)';
+    ctx.fillRect(24, 765, map.width - 48, 150);
+    ctx.fillStyle = 'rgba(121, 190, 179, 0.28)';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('CORREDOR SUBTERRÂNEO  ·  ACESSO À EXPEDIÇÃO', map.width / 2, 805);
     ctx.restore();
   }
 
