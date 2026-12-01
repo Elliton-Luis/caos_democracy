@@ -58,6 +58,14 @@ const LINES = {
     'Testou se o perigo era de verdade. Era.',
     'Curiosidade premiada com eliminação.',
     'Tinha o mapa inteiro e escolheu ficar ali.',
+    'Abraçou a armadilha com carinho.',
+  ],
+  voteCalled: [
+    'Pausa dramática para piorar tudo!',
+    'Alguém apertou o botão do pânico democrático!',
+    'Lá vem decisão irresponsável...',
+    'Congela tudo! Hora de estragar a rodada!',
+    'Atenção: democracia emergencial acionada!',
   ],
 };
 

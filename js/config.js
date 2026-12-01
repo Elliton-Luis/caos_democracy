@@ -17,50 +17,52 @@ export const MATCH_DEFAULTS = {
   countdownSeconds: 3,
   graceSeconds: 5,
   voteIntervalSeconds: 12,
-  voteDurationSeconds: 4,
-  eventTelegraphSeconds: 1.2,
+  voteDurationSeconds: 4.5,
+  voteCooldownSeconds: 10,
+  voteChoicesCount: 4,
+  eventTelegraphSeconds: 0.4,
   suddenDeathSeconds: 90,
-  chaosIntensity: 'normal', // 'normal' | 'irresponsavel'
+  chaosIntensity: 'irresponsavel', // 'normal' | 'irresponsavel'
   mapId: 'laboratorio',
 };
 
 export const PHYSICS_BASE = {
-  gravity: 1850,
-  maxFallSpeed: 960,
-  maxSpeed: 980,
-  moveAccel: 5400,
-  airAccel: 3800,
-  moveMaxSpeed: 435,
-  groundFriction: 22,
-  airDrag: 2.6,
-  jumpSpeed: 660,
-  doubleJumpSpeed: 610,
-  jumpCutMult: 0.55,    // releasing jump early cuts upward velocity for precise platforming
-  coyoteTicks: 7,       // ~116ms
-  jumpBufferTicks: 8,   // ~133ms
-  dashSpeed: 790,
-  dashDurationTicks: 7,
-  dashEndRetention: 0.52, // snappy transition back to normal speed after dash
-  dashCooldownTicks: 48,  // 0.8s
+  gravity: 1180,
+  maxFallSpeed: 760,
+  maxSpeed: 1150,
+  moveAccel: 5200,
+  airAccel: 4100,
+  moveMaxSpeed: 450,
+  groundFriction: 20,
+  airDrag: 2.0,
+  jumpSpeed: 585,
+  doubleJumpSpeed: 545,
+  jumpCutMult: 0.62,
+  coyoteTicks: 8,
+  jumpBufferTicks: 8,
+  dashSpeed: 840,
+  dashDurationTicks: 8,
+  dashEndRetention: 0.6,
+  dashCooldownTicks: 44,
   playerRadius: 18,
   playerHeight: 46,
   playerWidth: 28,
   playerMass: 1.0,
-  playerRestitution: 0.12,
-  pushRange: 72,
-  pushForce: 510,
-  pushCooldownTicks: 22, // ~0.37s
-  grabRange: 56,
-  grabMaxTicks: 70,      // ~1.16s max hold
+  playerRestitution: 0.22,
+  pushRange: 76,
+  pushForce: 580,
+  pushCooldownTicks: 20,
+  grabRange: 58,
+  grabMaxTicks: 70,
   grabEscapePresses: 4,
-  grabThrowForce: 660,
-  grabCooldownTicks: 60, // 1.0s
-  grabImmunityTicks: 54, // 0.9s anti-chain-grab
+  grabThrowForce: 740,
+  grabCooldownTicks: 54,
+  grabImmunityTicks: 48,
   weaponRecoilMult: 1.0,
-  revengeDelayTicks: 180, // 3s after death before Posthumous Revenge is ready
-  revengeTelegraphTicks: 55,
-  revengeForce: 560,
-  revengeRadius: 110,
+  revengeDelayTicks: 150,
+  revengeTelegraphTicks: 50,
+  revengeForce: 640,
+  revengeRadius: 120,
 };
 
 export const PLAYER_COLORS = [
@@ -86,9 +88,11 @@ export const DEFAULT_KEYBINDS = {
   dash: 'Space',
   pickup: 'KeyE',
   throwItem: 'KeyQ',
+  callVote: 'KeyV',
   vote1: 'Digit1',
   vote2: 'Digit2',
   vote3: 'Digit3',
+  vote4: 'Digit4',
 };
 
 export const DEFAULT_SETTINGS = {

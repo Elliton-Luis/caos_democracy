@@ -80,6 +80,7 @@ export class GameSimulation {
     this.mods = createBaseModifiers();
     this.voting = new VotingManager();
     this.nextVoteTick = 0;
+    this.voteCooldownUntilTick = 0;
     this.nextPickupTick = 0;
 
     this.hazards = {
@@ -324,7 +325,8 @@ export class GameSimulation {
 
     const graceTicks = MATCH_DEFAULTS.graceSeconds * TICK_RATE;
     this.nextVoteTick = this.roundStartTick + graceTicks;
-    this.nextPickupTick = this.roundStartTick + 3 * TICK_RATE;
+    this.voteCooldownUntilTick = this.roundStartTick; // Ready as soon as gameplay begins!
+    this.nextPickupTick = this.roundStartTick + 2 * TICK_RATE;
   }
 
   endAllActiveEvents() {
@@ -348,8 +350,8 @@ export class GameSimulation {
     const def = EVENT_CATALOG[eventId];
     if (!def) return null;
 
-    // Cap at 2 simultaneous catastrophes for clarity and tactical depth
-    const maxSimultaneous = 2;
+    // Allow up to 4 simultaneous catastrophes for maximum hilarious chaos!
+    const maxSimultaneous = 4;
     // Remove incompatible active events cleanly if forced (e.g. training mode)
     for (let i = this.activeEvents.length - 1; i >= 0; i--) {
       if (!areEventsCompatible(eventId, this.activeEvents[i].id) || this.activeEvents[i].id === eventId) {
@@ -406,6 +408,28 @@ export class GameSimulation {
       this.pushSoundEvent('vote_cast');
     }
     return res;
+  }
+
+  /**
+   * Any player (alive or spectator) can open a pause-all democratic vote at any time,
+   * subject to a 10-second global cooldown after each vote finishes.
+   */
+  callVote(playerId) {
+    if (this.phase !== 'playing') return { ok: false, reason: 'not-playing' };
+    if (this.voting.current) return { ok: false, reason: 'vote-active' };
+    if (this.tick < this.voteCooldownUntilTick) {
+      return { ok: false, reason: 'cooldown', remainingTicks: this.voteCooldownUntilTick - this.tick };
+    }
+    const caller = this.players.get(playerId) || null;
+    if (!caller || !caller.connected) return { ok: false, reason: 'invalid-caller' };
+
+    const started = this.voting.startVote(this, MATCH_DEFAULTS.voteDurationSeconds, 0, caller);
+    if (!started) return { ok: false, reason: 'no-options' };
+
+    this.phase = 'vote_pause';
+    this.announce(`${caller.name}: ${pickNarratorLine('voteCalled', this.rng)}`, 210, true);
+    this.pushSoundEvent('vote_start');
+    return { ok: true, voteId: started.voteId };
   }
 
   triggerPosthumousRevenge(playerId, targetX, targetY) {
@@ -475,13 +499,12 @@ export class GameSimulation {
     if (this.phase === 'rule_vote') {
       this.phaseTimerTicks--;
       this._stepPlatforms();
-      // Bots also cast rule votes
       for (const p of this.players.values()) {
-        if (p.isBot && this.voting.current && this.voting.current.votes[p.id] == null && this.tick % 25 === 0) {
+        if (p.isBot && this.voting.current && this.voting.current.votes[p.id] == null && this.tick % 20 === 0) {
           this.castVote(p.id, Math.floor(this.rng() * this.voting.current.options.length), this.voting.current.voteId);
         }
       }
-      if (this.phaseTimerTicks <= 0) {
+      if (this.phaseTimerTicks <= 0 || this.voting.allEligibleVoted()) {
         const res = this.voting.closeVote(this.rng);
         if (res && res.winnerEventId) {
           this.setRoundRule(res.winnerEventId);
@@ -495,8 +518,51 @@ export class GameSimulation {
         this.phase = 'countdown';
         this.phaseTimerTicks = MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
         this.roundStartTick = this.tick + this.phaseTimerTicks;
+        this.voteCooldownUntilTick = this.roundStartTick;
         this.nextVoteTick = this.roundStartTick + MATCH_DEFAULTS.graceSeconds * TICK_RATE;
-        this.nextPickupTick = this.roundStartTick + 3 * TICK_RATE;
+        this.nextPickupTick = this.roundStartTick + 2 * TICK_RATE;
+      }
+      return;
+    }
+
+    if (this.phase === 'vote_pause') {
+      // Everything in the arena freezes dramatically while everyone votes!
+      const v = this.voting.current;
+      if (!v) {
+        this.phase = 'playing';
+        return;
+      }
+      for (const p of this.players.values()) {
+        if (p.isBot && v.votes[p.id] == null && this.tick % 22 === 0) {
+          this.castVote(p.id, Math.floor(this.rng() * v.options.length), v.voteId);
+        }
+      }
+      if (this.tick >= v.endTick || this.voting.allEligibleVoted()) {
+        const res = this.voting.closeVote(this.rng);
+        if (res && res.winnerEventId) {
+          const winDef = EVENT_CATALOG[res.winnerEventId];
+          if (winDef && winDef.dangerous) {
+            for (const [pid, choiceIdx] of Object.entries(v.votes)) {
+              if (choiceIdx === res.winnerIndex) {
+                const pl = this.players.get(pid);
+                if (pl) pl.stats.chaosVotes++;
+              }
+            }
+            if (res.totalVotes > 0) {
+              this.announce(`${winDef.name}! ${pickNarratorLine('dangerVote', this.rng)}`, 200, true);
+            }
+          } else if (winDef) {
+            this.announce(`${winDef.name}! ${winDef.desc}`, 180, true);
+          }
+          this.voting.reset();
+          this.activateEvent(res.winnerEventId);
+          this.pushSoundEvent('vote_result');
+        } else {
+          this.voting.reset();
+        }
+        // Enforce 10-second cooldown before the next vote can be called
+        this.voteCooldownUntilTick = this.tick + MATCH_DEFAULTS.voteCooldownSeconds * TICK_RATE;
+        this.phase = 'playing';
       }
       return;
     }
@@ -612,49 +678,6 @@ export class GameSimulation {
     }
     if (eventsChanged) {
       this.recomputeModifiers();
-    }
-
-    // Close active vote when its window ends
-    if (this.voting.current && !this.voting.current.closed && this.tick >= this.voting.current.endTick) {
-      const res = this.voting.closeVote(this.rng);
-      if (res) {
-        const winDef = EVENT_CATALOG[res.winnerEventId];
-        // Track chaos votes for "Pior Eleitor" stat
-        if (winDef && winDef.dangerous) {
-          for (const [pid, choiceIdx] of Object.entries(this.voting.current.votes)) {
-            if (choiceIdx === res.winnerIndex) {
-              const pl = this.players.get(pid);
-              if (pl) pl.stats.chaosVotes++;
-            }
-          }
-          if (res.totalVotes > 0) {
-            this.announce(pickNarratorLine('dangerVote', this.rng), 190);
-          }
-        }
-        this.pushSoundEvent('vote_result');
-      }
-    }
-
-    // Activate winning event after 1s telegraph
-    if (this.voting.pendingActivation && this.tick >= this.voting.pendingActivation.activateTick) {
-      const pending = this.voting.pendingActivation;
-      this.voting.pendingActivation = null;
-      this.voting.current = null;
-      this.activateEvent(pending.eventId);
-    }
-
-    // Schedule next vote every 12s (9.5s in irresponsavel mode)
-    if (!this.trainingMode && !this.voting.current && !this.voting.pendingActivation && this.tick >= this.nextVoteTick) {
-      const intervalSec = this.chaosIntensity === 'irresponsavel' ? 9.5 : MATCH_DEFAULTS.voteIntervalSeconds;
-      this.nextVoteTick = this.tick + Math.round((intervalSec + MATCH_DEFAULTS.voteDurationSeconds) * TICK_RATE);
-      const started = this.voting.startVote(
-        this,
-        MATCH_DEFAULTS.voteDurationSeconds,
-        MATCH_DEFAULTS.eventTelegraphSeconds
-      );
-      if (started) {
-        this.pushSoundEvent('vote_start');
-      }
     }
   }
 
@@ -1768,6 +1791,7 @@ export class GameSimulation {
       roundsToWin: this.roundsToWin,
       roundRuleId: this.roundRuleId,
       roundRuleName: ruleDef ? ruleDef.name : null,
+      voteCooldownRemainingTicks: Math.max(0, this.voteCooldownUntilTick - this.tick),
       roundWinnerId: this.roundWinnerId,
       roundTie: this.roundTie,
       matchWinnerId: this.matchWinnerId,

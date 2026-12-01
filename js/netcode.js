@@ -101,6 +101,11 @@ export class HostNetcode {
       return { ok: res.ok, type: 'vote', res };
     }
 
+    if (msg.t === 'call_vote') {
+      const res = this.sim.callVote(playerId);
+      return { ok: res.ok, type: 'call_vote', res };
+    }
+
     if (msg.t === 'revenge') {
       const res = this.sim.triggerPosthumousRevenge(playerId, msg.x, msg.y);
       return { ok: res.ok, type: 'revenge', res };
@@ -206,6 +211,13 @@ export class GuestNetcode {
       msgId: `v${this.msgCounter++}`,
       opt: optionIndex,
       voteId,
+    };
+  }
+
+  buildCallVotePacket() {
+    return {
+      t: 'call_vote',
+      msgId: `cv${this.msgCounter++}`,
     };
   }
 

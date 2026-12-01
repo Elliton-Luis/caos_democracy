@@ -155,9 +155,11 @@ const KEYBIND_LABELS = {
   dash: 'Dash',
   pickup: 'Pegar arma',
   throwItem: 'Arremessar',
+  callVote: 'Chamar votação',
   vote1: 'Voto 1',
   vote2: 'Voto 2',
   vote3: 'Voto 3',
+  vote4: 'Voto 4',
 };
 
 function renderKeybindsUI() {
@@ -450,6 +452,18 @@ function startLocalTraining() {
 }
 
 // ==================== VOTE & SPECTATOR CALLBACKS ====================
+function triggerCallVote() {
+  if (mode !== 'playing') return;
+  if (role === 'local' || role === 'host') {
+    if (sim) sim.callVote(localPlayerId);
+  } else if (role === 'guest' && guestNet) {
+    maIdeiaOnline.send(guestNet.buildCallVotePacket(), { reliable: true });
+  }
+}
+
+input.onCallVoteKey = triggerCallVote;
+$('btn-call-vote').onclick = triggerCallVote;
+
 input.onVoteKey = (optIdx) => {
   if (mode !== 'playing') return;
   localSelectedVote = optIdx;
@@ -614,17 +628,37 @@ function updateHUD(snap) {
     }
   }
 
-  // Voting UI (handles both Round-Start Rule Vote and Mid-Round Catastrophe Vote)
+  // Call Vote button live cooldown display
+  const callBtn = $('btn-call-vote');
+  const cdTicks = snap.voteCooldownRemainingTicks || 0;
+  if (snap.phase === 'playing' && cdTicks <= 0) {
+    callBtn.disabled = false;
+    callBtn.textContent = 'CHAMAR VOTAÇÃO [V]';
+  } else if (snap.phase === 'vote_pause' || snap.phase === 'rule_vote') {
+    callBtn.disabled = true;
+    callBtn.textContent = 'VOTAÇÃO EM ANDAMENTO...';
+  } else {
+    callBtn.disabled = true;
+    const sec = Math.max(1, Math.ceil(cdTicks / 60));
+    callBtn.textContent = `VOTAÇÃO EM ${sec}s`;
+  }
+
+  // Voting UI (handles both Round-Start Rule Vote and Emergency Pause Vote with 4 options)
   const voteEl = $('hud-vote');
   const v = snap.voting && snap.voting.current;
   if (v) {
     voteEl.classList.remove('hidden');
     const isRuleVote = v.kind === 'rule';
-    $('vote-title').textContent = isRuleVote ? 'REGRA DO ROUND (1/2/3)' : 'PRÓXIMA CATÁSTROFE';
-    const remSec = v.closed
-      ? Math.max(0, (v.activateTick - snap.tick) / 60).toFixed(1) + 's!'
-      : Math.max(0, (v.endTick - snap.tick) / 60).toFixed(1) + 's';
-    $('vote-timer').textContent = v.closed ? `ATIVANDO ${remSec}` : remSec;
+    $('vote-title').textContent = isRuleVote ? 'REGRA DO ROUND (1 / 2 / 3 / 4)' : 'PAUSA DEMOCRÁTICA! ESCOLHA O CAOS (1-4)';
+    const callerEl = $('vote-caller');
+    if (v.callerName) {
+      callerEl.textContent = `${v.callerName} abriu a votação!`;
+      callerEl.classList.remove('hidden');
+    } else {
+      callerEl.classList.add('hidden');
+    }
+    const remSec = Math.max(0, (v.endTick - snap.tick) / 60).toFixed(1) + 's';
+    $('vote-timer').textContent = remSec;
 
     const myVote = v.votes && v.votes[localPlayerId] != null ? v.votes[localPlayerId] : localSelectedVote;
     const key = `${v.voteId}:${v.kind}:${v.closed}:${v.winnerIndex}:${(v.tallies || []).join(',')}:${myVote}`;
@@ -772,8 +806,8 @@ $('tr-trigger-event').onclick = () => {
 };
 $('tr-start-vote').onclick = () => {
   if (sim && role === 'local') {
-    sim.voting.reset();
-    sim.voting.startVote(sim, 3, 1);
+    sim.voteCooldownUntilTick = 0;
+    sim.callVote(localPlayerId);
   }
 };
 $('tr-add-bot').onclick = () => {

@@ -14,6 +14,7 @@ export class InputManager {
 
     this.state = createEmptyInput();
     this.onVoteKey = null;
+    this.onCallVoteKey = null;
     this.onSpectatorClick = null;
 
     this._onKeyDown = this._handleKeyDown.bind(this);
@@ -84,9 +85,11 @@ export class InputManager {
       if (code === this.keybinds.dash) this.state.dashId++;
       if (code === this.keybinds.pickup) this.state.pickupId++;
       if (code === this.keybinds.throwItem) this.state.throwId++;
+      if (code === this.keybinds.callVote && this.onCallVoteKey) this.onCallVoteKey();
       if (code === this.keybinds.vote1 && this.onVoteKey) this.onVoteKey(0);
       if (code === this.keybinds.vote2 && this.onVoteKey) this.onVoteKey(1);
       if (code === this.keybinds.vote3 && this.onVoteKey) this.onVoteKey(2);
+      if (code === this.keybinds.vote4 && this.onVoteKey) this.onVoteKey(3);
     }
   }
 

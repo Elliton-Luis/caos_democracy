@@ -1,8 +1,7 @@
-// MÁ IDEIA — Authoritative Democratic Chaos Voting System (Round Rules + Curated Catastrophes)
-import { TICK_RATE } from './config.js';
+// MÁ IDEIA — Authoritative Democratic Chaos Voting System (4 Choices, Pause-on-Vote & Caller Tracking)
+import { TICK_RATE, MATCH_DEFAULTS } from './config.js';
 import {
   EVENT_LIST,
-  CURATED_EVENT_IDS,
   ROUND_RULE_LIST,
   getEventDef,
   getRoundRuleDef,
@@ -33,9 +32,9 @@ export class VotingManager {
   }
 
   /**
-   * Picks 3 distinct Round Rules for the start-of-round rule vote.
+   * Picks 4 distinct Round Rules for the start-of-round rule vote.
    */
-  pickRuleOptions(sim, count = 3) {
+  pickRuleOptions(sim, count = MATCH_DEFAULTS.voteChoicesCount) {
     const copy = ROUND_RULE_LIST.slice();
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(sim.rng() * (i + 1));
@@ -45,10 +44,10 @@ export class VotingManager {
   }
 
   /**
-   * Starts a round-start Rule Vote (e.g., "Gravidade = 1", "Só arma roubada", "Recuo = 300%").
+   * Starts a round-start Rule Vote (4 options).
    */
-  startRuleVote(sim, durationSeconds = 5) {
-    const options = this.pickRuleOptions(sim, 3);
+  startRuleVote(sim, durationSeconds = MATCH_DEFAULTS.ruleVoteSeconds) {
+    const options = this.pickRuleOptions(sim, MATCH_DEFAULTS.voteChoicesCount);
     if (options.length === 0) return null;
 
     const startTick = sim.tick;
@@ -57,6 +56,8 @@ export class VotingManager {
     this.current = {
       voteId: this.nextVoteId++,
       kind: 'rule',
+      callerId: null,
+      callerName: null,
       options,
       startTick,
       endTick,
@@ -71,35 +72,24 @@ export class VotingManager {
   }
 
   /**
-   * Selects 3 clearly distinct, mutually compatible curated catastrophe options.
+   * Selects 4 diverse, mutually compatible catastrophe options from the full chaos catalog.
    */
-  pickOptions(sim, count = 3) {
+  pickOptions(sim, count = MATCH_DEFAULTS.voteChoicesCount) {
     const activeIds = sim.activeEvents.map((e) => e.id);
     const disallowed = (sim.mapCfg && sim.mapCfg.disallowedEvents) || [];
     const ruleDef = sim.roundRuleId ? getRoundRuleDef(sim.roundRuleId) : null;
     const ruleDisallowed = (ruleDef && ruleDef.incompatibleEvents) || [];
-    const phase = sim.getDifficultyPhase();
 
-    // Use curated high-readability events in normal mode; allow expanded catalog in irresponsavel mode
-    const sourcePool = sim.chaosIntensity === 'irresponsavel'
-      ? EVENT_LIST
-      : EVENT_LIST.filter((d) => CURATED_EVENT_IDS.includes(d.id));
-
-    const filterPool = (respectPhase) =>
-      sourcePool.filter((def) => {
-        if (disallowed.includes(def.id)) return false;
-        if (ruleDisallowed.includes(def.id)) return false;
-        if (activeIds.includes(def.id)) return false;
-        if (respectPhase && (def.minPhase || 0) > phase && sim.chaosIntensity !== 'irresponsavel') return false;
-        for (const actId of activeIds) {
-          if (!areEventsCompatible(def.id, actId)) return false;
-        }
-        if (typeof def.canActivate === 'function' && !def.canActivate(sim)) return false;
-        return true;
-      });
-
-    let pool = filterPool(true);
-    if (pool.length < count) pool = filterPool(false);
+    const pool = EVENT_LIST.filter((def) => {
+      if (disallowed.includes(def.id)) return false;
+      if (ruleDisallowed.includes(def.id)) return false;
+      if (activeIds.includes(def.id)) return false;
+      for (const actId of activeIds) {
+        if (!areEventsCompatible(def.id, actId)) return false;
+      }
+      if (typeof def.canActivate === 'function' && !def.canActivate(sim)) return false;
+      return true;
+    });
 
     const copy = pool.slice();
     for (let i = copy.length - 1; i > 0; i--) {
@@ -107,7 +97,7 @@ export class VotingManager {
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
 
-    // Prioritize 3 clearly different categories (Physics, Environmental, Social/Sabotage)
+    // Prioritize 1 from each of the 4 categories (physics, environmental, social, absurd)
     const picked = [];
     const usedCategories = new Set();
     for (const def of copy) {
@@ -126,10 +116,10 @@ export class VotingManager {
   }
 
   /**
-   * Starts a mid-round catastrophe vote on the authoritative host.
+   * Starts a catastrophe vote (can be triggered by any player or automatically).
    */
-  startVote(sim, durationSeconds = 4, telegraphSeconds = 1.2) {
-    const options = this.pickOptions(sim, 3);
+  startVote(sim, durationSeconds = MATCH_DEFAULTS.voteDurationSeconds, telegraphSeconds = 0, caller = null) {
+    const options = this.pickOptions(sim, MATCH_DEFAULTS.voteChoicesCount);
     if (options.length === 0) return null;
 
     const startTick = sim.tick;
@@ -139,6 +129,8 @@ export class VotingManager {
     this.current = {
       voteId: this.nextVoteId++,
       kind: 'catastrophe',
+      callerId: caller ? caller.id : null,
+      callerName: caller ? caller.name : null,
       options,
       startTick,
       endTick,
@@ -152,9 +144,15 @@ export class VotingManager {
     return this.current;
   }
 
-  /**
-   * Authoritatively registers or updates a player's vote.
-   */
+  allEligibleVoted() {
+    const v = this.current;
+    if (!v || v.eligibleIds.length === 0) return false;
+    for (const id of v.eligibleIds) {
+      if (v.votes[id] == null) return false;
+    }
+    return true;
+  }
+
   castVote(playerId, optionIndex, voteId, currentTick) {
     const v = this.current;
     if (!v || v.closed) return { ok: false, reason: 'closed' };
@@ -182,9 +180,6 @@ export class VotingManager {
     return counts;
   }
 
-  /**
-   * Closes the active vote, resolving ties and zero-vote cases via host RNG.
-   */
   closeVote(rng = Math.random) {
     const v = this.current;
     if (!v || v.closed) return null;
@@ -208,16 +203,6 @@ export class VotingManager {
     v.winnerIndex = winnerIndex;
     v.winnerEventId = v.options[winnerIndex];
 
-    if (v.kind === 'catastrophe') {
-      this.pendingActivation = {
-        voteId: v.voteId,
-        eventId: v.winnerEventId,
-        activateTick: v.activateTick,
-        announcedAtTick: v.endTick,
-        votes: { ...v.votes },
-      };
-    }
-
     return {
       voteId: v.voteId,
       kind: v.kind,
@@ -231,12 +216,12 @@ export class VotingManager {
 
   serialize() {
     const v = this.current;
-    const p = this.pendingActivation;
     return {
       current: v
         ? {
             voteId: v.voteId,
             kind: v.kind,
+            callerName: v.callerName,
             options: v.options,
             startTick: v.startTick,
             endTick: v.endTick,
@@ -248,13 +233,7 @@ export class VotingManager {
             winnerEventId: v.winnerEventId,
           }
         : null,
-      pending: p
-        ? {
-            voteId: p.voteId,
-            eventId: p.eventId,
-            activateTick: p.activateTick,
-          }
-        : null,
+      pending: null,
     };
   }
 }

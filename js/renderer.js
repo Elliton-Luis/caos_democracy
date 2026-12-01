@@ -619,14 +619,10 @@ export class ArenaRenderer {
       ctx.strokeRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
     }
 
-    // Round-start Rule Vote banner (non-intrusive top-center prompt)
-    if (snap.phase === 'rule_vote') {
-      ctx.fillStyle = 'rgba(5, 7, 11, 0.32)';
+    // Freeze-frame dim during Round-Start Rule Vote or Emergency Pause Vote
+    if (snap.phase === 'rule_vote' || snap.phase === 'vote_pause') {
+      ctx.fillStyle = 'rgba(5, 7, 11, 0.56)';
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
-      ctx.fillStyle = '#ffe600';
-      ctx.font = '900 34px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`RODADA ${snap.roundNumber} — ESCOLHA A REGRA (1 / 2 / 3)`, ARENA_WIDTH * 0.5, 130);
     }
 
     // Countdown overlay (non-blocking center text)

@@ -111,25 +111,27 @@
     <!-- NARRADOR SARCÁSTICO -->
     <div id="hud-narrator" class="narrator-banner hidden"></div>
 
-    <!-- PAINEL DE VOTAÇÃO (discreto no canto superior direito, nunca no centro) -->
+    <!-- PAINEL DE VOTAÇÃO (pausa o jogo e mostra 4 escolhas bem legíveis) -->
     <div id="hud-vote" class="vote-panel hidden">
       <div class="vote-header">
-        <span id="vote-title">PRÓXIMA CATÁSTROFE</span>
-        <span id="vote-timer" class="vote-timer">4.0s</span>
+        <span id="vote-title">PAUSA DEMOCRÁTICA — ESCOLHAM A DESGRAÇA</span>
+        <span id="vote-timer" class="vote-timer">4.5s</span>
       </div>
+      <div id="vote-caller" class="vote-caller hidden"></div>
       <div id="vote-options" class="vote-options"></div>
     </div>
 
     <!-- AVISO DE ESPECTADOR / VINGANÇA PÓSTUMA -->
     <div id="hud-spectator" class="spectator-strip hidden"></div>
 
-    <!-- HUD INFERIOR (arma + munição) -->
+    <!-- HUD INFERIOR (arma + munição + botão chamar votação) -->
     <div class="hud-bottom">
       <div id="hud-weapon" class="weapon-box">
         <span class="weapon-label">EQUIPAMENTO</span>
         <strong id="hud-weapon-name">MÃOS LIMPAS (EMPURRÃO)</strong>
         <span id="hud-weapon-ammo">∞</span>
       </div>
+      <button id="btn-call-vote" class="btn accent call-vote-btn">CHAMAR VOTAÇÃO [V]</button>
     </div>
 
     <!-- BARRA DE TREINAMENTO LOCAL -->
@@ -179,7 +181,8 @@
           <li><strong>Mouse + Clique Esq.</strong> — Mirar + Empurrar / Disparar</li>
           <li><strong>Clique Dir.</strong> — Agarrar ou arremessar adversário</li>
           <li><strong>E / Q</strong> — Pegar / Arremessar equipamento</li>
-          <li><strong>1 / 2 / 3</strong> — Votar na próxima catástrofe (mesmo morto!)</li>
+          <li><strong>V</strong> — Abrir votação emergencial (pausa tudo! Cooldown 10s)</li>
+          <li><strong>1 / 2 / 3 / 4</strong> — Votar na regra ou catástrofe (mesmo morto!)</li>
           <li><strong>Espectador:</strong> Clique na arena quando liberado para lançar a <em>Vingança Póstuma</em>.</li>
         </ul>
       </div>

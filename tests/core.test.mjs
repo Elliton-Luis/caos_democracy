@@ -99,22 +99,22 @@ test('Voting: duplicates, changes, ties, zero-votes, late votes & spectator voti
   // Eliminate p3 so p3 becomes an active spectator
   p3.alive = false;
 
-  const v = sim.voting.startVote(sim, 3, 1);
+  const v = sim.voting.startVote(sim, 4, 0);
   assert.ok(v);
-  assert.equal(v.options.length, 3);
+  assert.equal(v.options.length, 4);
 
   // Duplicate votes by p1 do not inflate count
   assert.equal(sim.castVote('p1', 0, v.voteId).ok, true);
   assert.equal(sim.castVote('p1', 0, v.voteId).ok, true);
-  assert.deepEqual(sim.voting.getTallies(), [1, 0, 0]);
+  assert.deepEqual(sim.voting.getTallies(), [1, 0, 0, 0]);
 
   // Changing vote updates tally
   assert.equal(sim.castVote('p1', 1, v.voteId).ok, true);
-  assert.deepEqual(sim.voting.getTallies(), [0, 1, 0]);
+  assert.deepEqual(sim.voting.getTallies(), [0, 1, 0, 0]);
 
   // Spectator (p3) can vote normally
   assert.equal(sim.castVote('p3', 2, v.voteId).ok, true);
-  assert.deepEqual(sim.voting.getTallies(), [0, 1, 1]);
+  assert.deepEqual(sim.voting.getTallies(), [0, 1, 1, 0]);
 
   // Tie between option 1 and 2 resolves to one of the tied options
   const res = sim.voting.closeVote(sim.rng);
@@ -131,7 +131,7 @@ test('Voting: duplicates, changes, ties, zero-votes, late votes & spectator voti
   assert.ok(res2.winnerIndex >= 0 && res2.winnerIndex < v2.options.length);
 });
 
-test('Event compatibility, max-2 cap, modifier composition, cleanup & exact base restoration', () => {
+test('Event compatibility, max-4 chaos cap, modifier composition, cleanup & exact base restoration', () => {
   assert.equal(areEventsCompatible('gravidade_demitida', 'newton_errado'), false);
   assert.equal(areEventsCompatible('complexo_grandeza', 'humildade_forcada'), false);
   assert.equal(areEventsCompatible('gravidade_demitida', 'recuo_irresponsavel'), true);
@@ -139,12 +139,9 @@ test('Event compatibility, max-2 cap, modifier composition, cleanup & exact base
   const sim = createPlayingSim(2);
   sim.activateEvent('gravidade_demitida', 60);
   sim.activateEvent('recuo_irresponsavel', 120);
-  assert.equal(sim.activeEvents.length, 2);
-
-  // Activating a 3rd event retires the oldest so max simultaneous stays 2
   sim.activateEvent('complexo_grandeza', 60);
-  assert.equal(sim.activeEvents.length, 2);
-  assert.equal(sim.mods.gravityMult, 1.0, 'Retired oldest event must restore gravity immediately');
+  assert.equal(sim.activeEvents.length, 3);
+  assert.ok(sim.mods.gravityMult < 0.5);
   assert.equal(sim.mods.recoilMult, 3.0);
   assert.ok(sim.mods.scaleMult > 1.4);
 
@@ -153,7 +150,8 @@ test('Event compatibility, max-2 cap, modifier composition, cleanup & exact base
     for (const p of sim.players.values()) { p.x = 640; p.y = 300; p.vy = 0; }
     sim.step();
   }
-  // Scale must be restored to 1.0 while recoil is still 3.0
+  // Gravity and scale must be restored to 1.0 while recoil is still 3.0
+  assert.equal(sim.mods.gravityMult, 1.0);
   assert.equal(sim.mods.scaleMult, 1.0);
   assert.equal(sim.mods.recoilMult, 3.0);
 
@@ -167,7 +165,49 @@ test('Event compatibility, max-2 cap, modifier composition, cleanup & exact base
   assert.equal(sim.players.get('p1').mass, PHYSICS_BASE.playerMass);
 });
 
-test('Start-of-round Rule Vote selects rule (e.g. Gravidade = 1) and applies for the round', () => {
+test('Any player can call a pause-all vote at any time with 10s cooldown', () => {
+  const sim = createPlayingSim(3);
+  const p1 = sim.players.get('p1');
+  p1.x = 500; p1.y = 300; p1.vx = 200; p1.vy = -100;
+
+  // Player 2 calls an emergency vote!
+  const callRes = sim.callVote('p2');
+  assert.equal(callRes.ok, true);
+  assert.equal(sim.phase, 'vote_pause');
+  assert.equal(sim.voting.current.options.length, 4);
+  assert.equal(sim.voting.current.callerName, 'Player2');
+
+  // Everything pauses during vote_pause (player position does not change)
+  sim.step();
+  assert.equal(p1.x, 500);
+  assert.equal(p1.y, 300);
+
+  // All 3 players vote for option 2 -> vote closes and resumes playing immediately
+  const vId = sim.voting.current.voteId;
+  sim.castVote('p1', 2, vId);
+  sim.castVote('p2', 2, vId);
+  sim.castVote('p3', 2, vId);
+  sim.step();
+
+  assert.equal(sim.phase, 'playing');
+  assert.equal(sim.activeEvents.length, 1);
+
+  // Calling another vote immediately must fail due to 10-second cooldown
+  const blocked = sim.callVote('p1');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'cooldown');
+
+  // Advance 10 seconds -> cooldown expires and vote can be called again
+  for (let t = 0; t < MATCH_DEFAULTS.voteCooldownSeconds * TICK_RATE + 1; t++) {
+    for (const p of sim.players.values()) { p.x = 640; p.y = 300; p.vy = 0; }
+    sim.step();
+  }
+  const allowedAgain = sim.callVote('p3');
+  assert.equal(allowedAgain.ok, true);
+  assert.equal(sim.phase, 'vote_pause');
+});
+
+test('Start-of-round Rule Vote selects rule (4 choices) and applies for the round', () => {
   const sim = new GameSimulation({ seed: 42 });
   for (let i = 1; i <= 4; i++) {
     sim.addPlayer({ id: `p${i}`, name: `P${i}`, color: '#00e5ff' });
@@ -176,22 +216,16 @@ test('Start-of-round Rule Vote selects rule (e.g. Gravidade = 1) and applies for
   assert.equal(sim.phase, 'rule_vote');
   assert.ok(sim.voting.current);
   assert.equal(sim.voting.current.kind, 'rule');
-  assert.equal(sim.voting.current.options.length, 3);
+  assert.equal(sim.voting.current.options.length, 4);
 
-  // Everyone votes for option 0
   const chosenRule = sim.voting.current.options[0];
   for (let i = 1; i <= 4; i++) {
     assert.equal(sim.castVote(`p${i}`, 0, sim.voting.current.voteId).ok, true);
   }
-
-  // Advance past rule_vote (5s) into countdown
-  for (let t = 0; t < MATCH_DEFAULTS.ruleVoteSeconds * TICK_RATE + 2; t++) {
-    sim.step();
-  }
+  sim.step(); // All 4 voted -> immediately transitions to countdown!
   assert.equal(sim.phase, 'countdown');
   assert.equal(sim.roundRuleId, chosenRule);
 
-  // Advance past countdown into playing
   for (let t = 0; t < MATCH_DEFAULTS.countdownSeconds * TICK_RATE + 2; t++) {
     sim.step();
   }
