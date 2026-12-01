@@ -565,9 +565,15 @@ function updateHUD(snap) {
     scoresEl.appendChild(chip);
   }
 
-  // Active events
+  // Active round rule + active events (max 2)
   const evEl = $('hud-events');
   evEl.innerHTML = '';
+  if (snap.roundRuleName) {
+    const ruleChip = document.createElement('div');
+    ruleChip.className = 'event-chip rule-chip';
+    ruleChip.textContent = `REGRA: ${snap.roundRuleName}`;
+    evEl.appendChild(ruleChip);
+  }
   for (const ev of snap.activeEvents || []) {
     const rem = Math.max(0, (ev.endTick - snap.tick) / 60).toFixed(1);
     const chip = document.createElement('div');
@@ -608,18 +614,20 @@ function updateHUD(snap) {
     }
   }
 
-  // Voting UI
+  // Voting UI (handles both Round-Start Rule Vote and Mid-Round Catastrophe Vote)
   const voteEl = $('hud-vote');
   const v = snap.voting && snap.voting.current;
   if (v) {
     voteEl.classList.remove('hidden');
+    const isRuleVote = v.kind === 'rule';
+    $('vote-title').textContent = isRuleVote ? 'REGRA DO ROUND (1/2/3)' : 'PRÓXIMA CATÁSTROFE';
     const remSec = v.closed
       ? Math.max(0, (v.activateTick - snap.tick) / 60).toFixed(1) + 's!'
       : Math.max(0, (v.endTick - snap.tick) / 60).toFixed(1) + 's';
     $('vote-timer').textContent = v.closed ? `ATIVANDO ${remSec}` : remSec;
 
     const myVote = v.votes && v.votes[localPlayerId] != null ? v.votes[localPlayerId] : localSelectedVote;
-    const key = `${v.voteId}:${v.closed}:${v.winnerIndex}:${(v.tallies || []).join(',')}:${myVote}`;
+    const key = `${v.voteId}:${v.kind}:${v.closed}:${v.winnerIndex}:${(v.tallies || []).join(',')}:${myVote}`;
     if (key !== lastVoteRenderKey) {
       lastVoteRenderKey = key;
       const optsEl = $('vote-options');
@@ -630,7 +638,7 @@ function updateHUD(snap) {
         btn.className = 'vote-opt'
           + (myVote === idx ? ' selected' : '')
           + (v.closed && v.winnerIndex === idx ? ' winner' : '');
-        btn.innerHTML = `<span><span class="vote-key">${idx + 1}</span>${meta.name}</span><span class="vote-count">${(v.tallies && v.tallies[idx]) || 0}</span>`;
+        btn.innerHTML = `<span><span class="vote-key">${idx + 1}</span>${meta.name}<span class="vote-desc">${meta.desc}</span></span><span class="vote-count">${(v.tallies && v.tallies[idx]) || 0}</span>`;
         btn.onclick = () => input.onVoteKey(idx);
         optsEl.appendChild(btn);
       });

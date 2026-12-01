@@ -255,30 +255,42 @@ export function stepPlayerMovement(player, mods, platforms, tick, invertedGravit
 
   if (player.dashTimer > 0) {
     player.dashTimer--;
+    // Snappy exit from dash so player regains tight platforming control immediately
+    if (player.dashTimer === 0) {
+      player.vx *= PHYSICS_BASE.dashEndRetention;
+      player.vy *= PHYSICS_BASE.dashEndRetention;
+    }
   } else {
-    // Horizontal acceleration & friction
+    // Variable jump height: releasing jump early gives tight, controllable short hops
+    if (!inp.up && (invertedGravity ? player.vy > 220 : player.vy < -220)) {
+      player.vy *= 0.82;
+    }
+
+    // Horizontal acceleration, snappy turnaround & knockback recovery
     const accel = (player.grounded ? PHYSICS_BASE.moveAccel : PHYSICS_BASE.airAccel) * mods.speedMult;
     if (moveDir !== 0) {
       const targetVx = moveDir * maxSpd;
-      // Only accelerate toward target if not already going faster in same direction (preserves knockback/rocket-jump momentum!)
+      const reversing = (moveDir > 0 && player.vx < 0) || (moveDir < 0 && player.vx > 0);
+      const turnBoost = reversing ? 1.55 : 1.0;
+
       if (moveDir > 0 && player.vx < targetVx) {
-        player.vx = Math.min(targetVx, player.vx + accel * DT);
+        player.vx = Math.min(targetVx, player.vx + accel * turnBoost * DT);
       } else if (moveDir < 0 && player.vx > targetVx) {
-        player.vx = Math.max(targetVx, player.vx - accel * DT);
-      } else if (player.grounded) {
-        // Gentle decel back toward maxSpd when grounded
-        const drag = PHYSICS_BASE.groundFriction * mods.frictionMult * DT;
-        player.vx += (targetVx - player.vx) * Math.min(1, drag * 0.4);
+        player.vx = Math.max(targetVx, player.vx - accel * turnBoost * DT);
+      } else {
+        // Above max speed in same direction (e.g. knockback/recoil): smoothly recover control
+        const recov = (player.grounded ? PHYSICS_BASE.groundFriction * mods.frictionMult : PHYSICS_BASE.airDrag * 2.1) * DT;
+        player.vx += (targetVx - player.vx) * Math.min(1, recov * 0.55);
       }
     } else {
-      const drag = (player.grounded ? PHYSICS_BASE.groundFriction * mods.frictionMult : PHYSICS_BASE.airDrag) * DT;
+      const drag = (player.grounded ? PHYSICS_BASE.groundFriction * mods.frictionMult : PHYSICS_BASE.airDrag * 1.45) * DT;
       player.vx *= Math.max(0, 1 - drag);
-      if (Math.abs(player.vx) < 4) player.vx = 0;
+      if (Math.abs(player.vx) < 8) player.vx = 0;
     }
 
-    // Wind force
+    // Wind force (capped so player can always fight against it)
     if (mods.windForce !== 0) {
-      player.vx += (mods.windForce / Math.max(0.4, player.mass)) * DT;
+      player.vx += (mods.windForce / Math.max(0.5, player.mass)) * DT;
     }
 
     // Gravity

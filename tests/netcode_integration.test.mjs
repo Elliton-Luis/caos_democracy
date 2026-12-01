@@ -5,7 +5,7 @@ import { HostNetcode, GuestNetcode } from '../js/netcode.js';
 import { MATCH_DEFAULTS, TICK_RATE } from '../js/config.js';
 
 test('Netcode: out-of-order, duplicate & lost packets on Host and Guest', () => {
-  const sim = new GameSimulation({ seed: 99 });
+  const sim = new GameSimulation({ seed: 99, skipRuleVote: true });
   sim.addPlayer({ id: 'host', name: 'Host', color: '#ff3b5c' });
   const hostNet = new HostNetcode(sim, null);
   hostNet.registerGuest('peer-A', { clientToken: 'tok-A', name: 'GuestA', color: '#00e5ff' });
@@ -46,7 +46,7 @@ test('Netcode: out-of-order, duplicate & lost packets on Host and Guest', () => 
 });
 
 test('Guest disconnect neutralizes inputs, does not grant immunity, and reconnect restores state', () => {
-  const sim = new GameSimulation({ seed: 77 });
+  const sim = new GameSimulation({ seed: 77, skipRuleVote: true });
   sim.addPlayer({ id: 'host', name: 'Host', color: '#ff3b5c' });
   const hostNet = new HostNetcode(sim, null);
   const reg = hostNet.registerGuest('peer-1', { clientToken: 'persist-123', name: 'Bob', color: '#39ff14' });

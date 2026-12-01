@@ -6,11 +6,84 @@ import { applyImpulse } from './player.js';
 const S = (sec) => Math.round(sec * TICK_RATE);
 
 export const EVENT_CATEGORIES = {
+  rule: 'Regra do Round',
   physics: 'Física',
-  environmental: 'Ambiental',
+  environmental: 'Perigo',
   social: 'Sabotagem',
   absurd: 'Absurdo',
 };
+
+// Start-of-round rule modifiers voted by players before each round begins
+export const ROUND_RULES = {
+  regra_gravidade_1: {
+    id: 'regra_gravidade_1',
+    name: 'Gravidade = 1',
+    desc: 'Todo mundo meio flutuando. Combate aéreo total.',
+    category: 'rule',
+    incompatibleEvents: ['gravidade_demitida'],
+    getModifiers: () => ({ gravityMult: 0.32 }),
+  },
+  regra_so_arma_roubada: {
+    id: 'regra_so_arma_roubada',
+    name: 'Só arma roubada',
+    desc: 'Só caem Escopeta, Lança-foguetes e Martelo em dobro.',
+    category: 'rule',
+    weaponPool: ['escopeta', 'foguetes', 'martelo'],
+    pickupRateMult: 1.75,
+    incompatibleEvents: [],
+    getModifiers: () => ({}),
+  },
+  regra_recuo_absurdo: {
+    id: 'regra_recuo_absurdo',
+    name: 'Recuo = 300%',
+    desc: 'Disparos viram propulsores. Domine o rocket jump.',
+    category: 'rule',
+    incompatibleEvents: ['recuo_irresponsavel'],
+    getModifiers: () => ({ recoilMult: 2.6 }),
+  },
+  regra_piso_encerado: {
+    id: 'regra_piso_encerado',
+    name: 'Piso encerado',
+    desc: 'Menos atrito e mais velocidade. Frear é opcional.',
+    category: 'rule',
+    incompatibleEvents: ['patins'],
+    getModifiers: () => ({ frictionMult: 0.22, speedMult: 1.25 }),
+  },
+  regra_briga_bar: {
+    id: 'regra_briga_bar',
+    name: 'Briga de bar',
+    desc: 'Empurrões e agarrões muito mais rápidos.',
+    category: 'rule',
+    incompatibleEvents: ['vale_tudo'],
+    getModifiers: () => ({ pushCooldownMult: 0.45 }),
+  },
+  regra_padrao: {
+    id: 'regra_padrao',
+    name: 'Regras padrão',
+    desc: 'Física limpa e equilibrada. Só a habilidade decide.',
+    category: 'rule',
+    incompatibleEvents: [],
+    getModifiers: () => ({}),
+  },
+};
+
+export const ROUND_RULE_LIST = Object.values(ROUND_RULES);
+
+export function getRoundRuleDef(id) {
+  return ROUND_RULES[id] || null;
+}
+
+// Curated high-readability, high-agency mid-round catastrophes
+export const CURATED_EVENT_IDS = [
+  'chao_lava',
+  'newton_errado',
+  'plataformas_depressao',
+  'ventania',
+  'lasers_incompetentes',
+  'buraco_negro',
+  'chuva_armas',
+  'amizade_toxica',
+];
 
 export function createBaseModifiers() {
   return {
@@ -74,20 +147,20 @@ export const EVENT_CATALOG = {
   },
   ventania: {
     id: 'ventania',
-    name: 'Ventania desgraçada',
-    desc: 'Vento horizontal crescente varre a arena.',
+    name: 'Ventania lateral',
+    desc: 'Vento forte e constante empurra todos para um lado.',
     category: 'physics',
     durationTicks: S(13),
     minPhase: 0,
     dangerous: true,
     incompatible: [],
-    params: { maxWind: 780 },
+    params: { maxWind: 460 },
     onStart: (ev, sim) => {
       ev.state.dir = sim.rng() < 0.5 ? -1 : 1;
     },
     getModifiers: (ev, sim) => {
       const progress = Math.min(1, (sim.tick - ev.startTick) / Math.max(1, ev.endTick - ev.startTick));
-      return { windForce: (ev.state.dir || 1) * (220 + progress * 560) };
+      return { windForce: (ev.state.dir || 1) * (180 + progress * 280) };
     },
   },
   terremoto: {
@@ -180,19 +253,23 @@ export const EVENT_CATALOG = {
   chao_lava: {
     id: 'chao_lava',
     name: 'O chão agora é lava',
-    desc: 'Lava letal sobe lentamente pela base da arena.',
+    desc: 'Lava letal sobe pela base da arena após aviso.',
     category: 'environmental',
-    durationTicks: S(16),
+    durationTicks: S(15),
     minPhase: 0,
     dangerous: true,
     incompatible: [],
-    params: { startY: ARENA_HEIGHT + 10, maxHeight: 230 },
+    params: { startY: ARENA_HEIGHT + 10, maxHeight: 205 },
     onStart: (ev, sim) => {
-      sim.hazards.lava = { active: true, y: ARENA_HEIGHT + 10, targetY: ARENA_HEIGHT - 220, riseSpeed: 28 };
+      sim.hazards.lava = { active: true, y: ARENA_HEIGHT + 10, targetY: ARENA_HEIGHT - 205, riseSpeed: 24, warnTicks: 65 };
     },
     onTick: (ev, sim) => {
       if (sim.hazards.lava) {
-        sim.hazards.lava.y = Math.max(sim.hazards.lava.targetY, sim.hazards.lava.y - sim.hazards.lava.riseSpeed / TICK_RATE);
+        if (sim.hazards.lava.warnTicks > 0) {
+          sim.hazards.lava.warnTicks--;
+        } else {
+          sim.hazards.lava.y = Math.max(sim.hazards.lava.targetY, sim.hazards.lava.y - sim.hazards.lava.riseSpeed / TICK_RATE);
+        }
       }
     },
     onEnd: (ev, sim) => {
@@ -347,11 +424,11 @@ export const EVENT_CATALOG = {
   },
   buraco_negro: {
     id: 'buraco_negro',
-    name: 'Buraco negro',
-    desc: 'O centro da arena puxa tudo para dentro.',
+    name: 'Poço gravitacional',
+    desc: 'Centro da arena atrai todos após aviso. Empurre rivais nele.',
     category: 'environmental',
     durationTicks: S(13),
-    minPhase: 2,
+    minPhase: 1,
     dangerous: true,
     incompatible: ['liquidificador'],
     params: {},
@@ -359,10 +436,10 @@ export const EVENT_CATALOG = {
       sim.hazards.blackHole = {
         x: ARENA_WIDTH * 0.5,
         y: ARENA_HEIGHT * 0.48,
-        pullRadius: 420,
-        killRadius: 34,
-        strength: 920,
-        warnTicks: 60,
+        pullRadius: 360,
+        killRadius: 30,
+        strength: 640,
+        warnTicks: 75,
       };
     },
     onTick: (ev, sim) => {
@@ -434,26 +511,25 @@ export const EVENT_CATALOG = {
   },
   lasers_incompetentes: {
     id: 'lasers_incompetentes',
-    name: 'Lasers incompetentes',
-    desc: 'Feixes letais varrem trajetórias telegrafadas.',
+    name: 'Varredura de laser',
+    desc: 'Feixe letal lento percorre trajetória sinalizada.',
     category: 'environmental',
     durationTicks: S(13),
-    minPhase: 2,
+    minPhase: 1,
     dangerous: true,
     incompatible: [],
     params: {},
     onStart: (ev, sim) => {
-      sim.hazards.lasers = [];
-      for (let i = 0; i < 2; i++) {
-        const horiz = i === 0;
-        sim.hazards.lasers.push({
+      const horiz = sim.rng() < 0.5;
+      sim.hazards.lasers = [
+        {
           horiz,
-          pos: horiz ? 180 + sim.rng() * 320 : 280 + sim.rng() * 720,
-          vel: (sim.rng() < 0.5 ? 1 : -1) * (horiz ? 65 : 105),
-          warnTicks: 55,
+          pos: horiz ? 200 + sim.rng() * 260 : 320 + sim.rng() * 640,
+          vel: (sim.rng() < 0.5 ? 1 : -1) * (horiz ? 58 : 88),
+          warnTicks: 75,
           thickness: 14,
-        });
-      }
+        },
+      ];
     },
     onTick: (ev, sim) => {
       if (!sim.hazards.lasers) return;
@@ -796,16 +872,14 @@ export function areEventsCompatible(idA, idB) {
 }
 
 /**
- * Recomputes all simulation modifiers cleanly from base values and currently active events.
+ * Recomputes all simulation modifiers cleanly from base values, active round rule, and active events.
  * Prevents any cumulative multiplication drift when events start/end.
  */
-export function computeActiveModifiers(activeEvents, sim) {
+export function computeActiveModifiers(activeEvents, sim, roundRuleId = null) {
   const mods = createBaseModifiers();
-  for (const ev of activeEvents) {
-    const def = EVENT_CATALOG[ev.id];
-    if (!def || typeof def.getModifiers !== 'function') continue;
-    const m = def.getModifiers(ev, sim);
-    if (!m) continue;
+
+  const applyModObj = (m) => {
+    if (!m) return;
     if (typeof m.gravityMult === 'number') mods.gravityMult *= m.gravityMult;
     if (m.invertedGravity) mods.invertedGravity = true;
     if (typeof m.frictionMult === 'number') mods.frictionMult *= m.frictionMult;
@@ -817,6 +891,16 @@ export function computeActiveModifiers(activeEvents, sim) {
     if (typeof m.scaleMult === 'number') mods.scaleMult *= m.scaleMult;
     if (typeof m.pushCooldownMult === 'number') mods.pushCooldownMult *= m.pushCooldownMult;
     if (typeof m.restitution === 'number') mods.restitution = Math.max(mods.restitution, m.restitution);
+  };
+
+  if (roundRuleId && ROUND_RULES[roundRuleId] && typeof ROUND_RULES[roundRuleId].getModifiers === 'function') {
+    applyModObj(ROUND_RULES[roundRuleId].getModifiers(sim));
+  }
+
+  for (const ev of activeEvents) {
+    const def = EVENT_CATALOG[ev.id];
+    if (!def || typeof def.getModifiers !== 'function') continue;
+    applyModObj(def.getModifiers(ev, sim));
   }
   return mods;
 }

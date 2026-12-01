@@ -17,9 +17,10 @@ import {
   getPlayerHalfSize,
   createEmptyInput,
 } from './player.js';
-import { WEAPONS, SPAWNABLE_WEAPON_IDS, createWeaponPickup } from './weapons.js';
+import { WEAPONS, CORE_WEAPON_IDS, SPAWNABLE_WEAPON_IDS, createWeaponPickup } from './weapons.js';
 import {
   EVENT_CATALOG,
+  getRoundRuleDef,
   createBaseModifiers,
   computeActiveModifiers,
   areEventsCompatible,
@@ -50,6 +51,7 @@ export class GameSimulation {
     this.roundsToWin = options.roundsToWin || MATCH_DEFAULTS.roundsToWin;
     this.chaosIntensity = options.chaosIntensity || MATCH_DEFAULTS.chaosIntensity;
     this.trainingMode = Boolean(options.trainingMode);
+    this.skipRuleVote = Boolean(options.skipRuleVote);
     this.mapId = options.mapId || MATCH_DEFAULTS.mapId;
     this.mapCfg = getMapConfig(this.mapId);
 
@@ -57,8 +59,9 @@ export class GameSimulation {
     this.roundNumber = 0;
     this.roundStartTick = 0;
     this.roundElapsedTicks = 0;
-    this.phase = 'lobby'; // 'lobby' | 'countdown' | 'playing' | 'round_over' | 'match_over'
+    this.phase = 'lobby'; // 'lobby' | 'rule_vote' | 'countdown' | 'playing' | 'round_over' | 'match_over'
     this.phaseTimerTicks = 0;
+    this.roundRuleId = null;
 
     this.players = new Map();
     this.platforms = [];
@@ -98,6 +101,7 @@ export class GameSimulation {
     this.matchWinnerId = null;
     this.firstDeathRecorded = false;
     this.narratorBanner = { text: '', tick: 0, ttl: 0 };
+    this.lastNarratorTick = -999;
 
     this._entityCounter = 1;
     this.visualEvents = []; // drained by host/renderer each tick
@@ -116,7 +120,11 @@ export class GameSimulation {
     this.soundEvents.push({ type, tick: this.tick, ...extra });
   }
 
-  announce(text, ttlTicks = 210) {
+  announce(text, ttlTicks = 180, force = false) {
+    if (!force && this.tick - this.lastNarratorTick < 240) {
+      return; // Avoid narrator spam; let acid humor land at key moments
+    }
+    this.lastNarratorTick = this.tick;
     this.narratorBanner = { text, tick: this.tick, ttl: ttlTicks };
   }
 
@@ -248,6 +256,7 @@ export class GameSimulation {
     this.roundElapsedTicks = 0;
 
     // Full cleanup of previous round entities & events
+    this.roundRuleId = null;
     this.endAllActiveEvents();
     this.voting.reset();
     this.platforms = createRuntimePlatforms(this.mapCfg);
@@ -297,9 +306,21 @@ export class GameSimulation {
     this.spawnRandomPickup();
     this.spawnRandomPickup();
 
-    this.phase = this.trainingMode ? 'playing' : 'countdown';
-    this.phaseTimerTicks = this.trainingMode ? 0 : MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
-    this.roundStartTick = this.tick + this.phaseTimerTicks;
+    if (this.trainingMode) {
+      this.phase = 'playing';
+      this.phaseTimerTicks = 0;
+      this.roundStartTick = this.tick;
+    } else if (this.skipRuleVote) {
+      this.phase = 'countdown';
+      this.phaseTimerTicks = MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
+      this.roundStartTick = this.tick + this.phaseTimerTicks;
+    } else {
+      this.phase = 'rule_vote';
+      this.phaseTimerTicks = MATCH_DEFAULTS.ruleVoteSeconds * TICK_RATE;
+      this.voting.startRuleVote(this, MATCH_DEFAULTS.ruleVoteSeconds);
+      this.pushSoundEvent('vote_start');
+      this.roundStartTick = this.tick + this.phaseTimerTicks + MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
+    }
 
     const graceTicks = MATCH_DEFAULTS.graceSeconds * TICK_RATE;
     this.nextVoteTick = this.roundStartTick + graceTicks;
@@ -327,7 +348,8 @@ export class GameSimulation {
     const def = EVENT_CATALOG[eventId];
     if (!def) return null;
 
-    const maxSimultaneous = this.chaosIntensity === 'irresponsavel' ? 4 : 3;
+    // Cap at 2 simultaneous catastrophes for clarity and tactical depth
+    const maxSimultaneous = 2;
     // Remove incompatible active events cleanly if forced (e.g. training mode)
     for (let i = this.activeEvents.length - 1; i >= 0; i--) {
       if (!areEventsCompatible(eventId, this.activeEvents[i].id) || this.activeEvents[i].id === eventId) {
@@ -365,8 +387,13 @@ export class GameSimulation {
     return ev;
   }
 
+  setRoundRule(ruleId) {
+    this.roundRuleId = getRoundRuleDef(ruleId) ? ruleId : null;
+    this.recomputeModifiers();
+  }
+
   recomputeModifiers() {
-    this.mods = computeActiveModifiers(this.activeEvents, this);
+    this.mods = computeActiveModifiers(this.activeEvents, this, this.roundRuleId);
     for (const p of this.players.values()) {
       p.scale = this.mods.scaleMult;
       p.mass = PHYSICS_BASE.playerMass * this.mods.massMult;
@@ -412,8 +439,12 @@ export class GameSimulation {
   }
 
   spawnRandomPickup(forcedWeaponId = null) {
-    if (this.pickups.length >= 12) return null;
-    const wid = forcedWeaponId || SPAWNABLE_WEAPON_IDS[Math.floor(this.rng() * SPAWNABLE_WEAPON_IDS.length)];
+    if (this.pickups.length >= 10) return null;
+    const ruleDef = this.roundRuleId ? getRoundRuleDef(this.roundRuleId) : null;
+    const pool = (ruleDef && ruleDef.weaponPool)
+      ? ruleDef.weaponPool
+      : (this.chaosIntensity === 'irresponsavel' ? SPAWNABLE_WEAPON_IDS : CORE_WEAPON_IDS);
+    const wid = forcedWeaponId || pool[Math.floor(this.rng() * pool.length)];
     const validPlats = this.platforms.filter((p) => !p.isWall && p.active && p.w >= 100);
     let x = ARENA_WIDTH * 0.5;
     let y = 160;
@@ -438,6 +469,35 @@ export class GameSimulation {
     }
 
     if (this.phase === 'lobby' || this.phase === 'match_over') {
+      return;
+    }
+
+    if (this.phase === 'rule_vote') {
+      this.phaseTimerTicks--;
+      this._stepPlatforms();
+      // Bots also cast rule votes
+      for (const p of this.players.values()) {
+        if (p.isBot && this.voting.current && this.voting.current.votes[p.id] == null && this.tick % 25 === 0) {
+          this.castVote(p.id, Math.floor(this.rng() * this.voting.current.options.length), this.voting.current.voteId);
+        }
+      }
+      if (this.phaseTimerTicks <= 0) {
+        const res = this.voting.closeVote(this.rng);
+        if (res && res.winnerEventId) {
+          this.setRoundRule(res.winnerEventId);
+          const ruleDef = getRoundRuleDef(res.winnerEventId);
+          if (ruleDef) {
+            this.announce(`REGRA DO ROUND: ${ruleDef.name} — ${ruleDef.desc}`, 210, true);
+          }
+          this.pushSoundEvent('vote_result');
+        }
+        this.voting.reset();
+        this.phase = 'countdown';
+        this.phaseTimerTicks = MATCH_DEFAULTS.countdownSeconds * TICK_RATE;
+        this.roundStartTick = this.tick + this.phaseTimerTicks;
+        this.nextVoteTick = this.roundStartTick + MATCH_DEFAULTS.graceSeconds * TICK_RATE;
+        this.nextPickupTick = this.roundStartTick + 3 * TICK_RATE;
+      }
       return;
     }
 
@@ -489,7 +549,7 @@ export class GameSimulation {
     if (!this.trainingMode && this.roundElapsedTicks >= MATCH_DEFAULTS.suddenDeathSeconds * TICK_RATE) {
       if (!this.hazards.suddenDeathActive) {
         this.hazards.suddenDeathActive = true;
-        this.announce(pickNarratorLine('suddenDeath', this.rng), 240);
+        this.announce(pickNarratorLine('suddenDeath', this.rng), 240, true);
         this.pushSoundEvent('sudden_death');
       }
       this.hazards.suddenDeathShrink = Math.min(
@@ -498,10 +558,12 @@ export class GameSimulation {
       );
     }
 
-    // 5. Periodic weapon spawns (faster as round escalates)
+    // 5. Periodic weapon spawns (faster as round escalates or under "Só arma roubada")
     if (this.tick >= this.nextPickupTick) {
       const phase = this.getDifficultyPhase();
-      const intervalSec = phase === 0 ? 7.5 : phase === 1 ? 5.2 : 4.0;
+      const ruleDef = this.roundRuleId ? getRoundRuleDef(this.roundRuleId) : null;
+      const rateMult = (ruleDef && ruleDef.pickupRateMult) || 1.0;
+      const intervalSec = (phase === 0 ? 7.0 : phase === 1 ? 5.2 : 4.2) / rateMult;
       this.nextPickupTick = this.tick + Math.round(intervalSec * TICK_RATE);
       this.spawnRandomPickup();
     }
@@ -581,9 +643,9 @@ export class GameSimulation {
       this.activateEvent(pending.eventId);
     }
 
-    // Schedule next vote every 8s (6.5s in irresponsavel mode)
+    // Schedule next vote every 12s (9.5s in irresponsavel mode)
     if (!this.trainingMode && !this.voting.current && !this.voting.pendingActivation && this.tick >= this.nextVoteTick) {
-      const intervalSec = this.chaosIntensity === 'irresponsavel' ? 6.5 : MATCH_DEFAULTS.voteIntervalSeconds;
+      const intervalSec = this.chaosIntensity === 'irresponsavel' ? 9.5 : MATCH_DEFAULTS.voteIntervalSeconds;
       this.nextVoteTick = this.tick + Math.round((intervalSec + MATCH_DEFAULTS.voteDurationSeconds) * TICK_RATE);
       const started = this.voting.startVote(
         this,
@@ -1388,8 +1450,8 @@ export class GameSimulation {
         }
       }
 
-      // 4. Lava
-      if (!cause && this.hazards.lava && p.y + hh >= this.hazards.lava.y) {
+      // 4. Lava (only lethal after telegraph finishes)
+      if (!cause && this.hazards.lava && (!this.hazards.lava.warnTicks || this.hazards.lava.warnTicks <= 0) && p.y + hh >= this.hazards.lava.y) {
         cause = 'hazard';
       }
 
@@ -1500,13 +1562,13 @@ export class GameSimulation {
           if (winner.wins >= this.roundsToWin) {
             this.matchWinnerId = winner.id;
           }
-          this.announce(`${winner.name} — ${pickNarratorLine('win', this.rng)}`, 240);
+          this.announce(`${winner.name} — ${pickNarratorLine('win', this.rng)}`, 220, true);
           this.pushSoundEvent('victory');
         } else {
           // All died on the exact same tick -> Tie!
           this.roundWinnerId = null;
           this.roundTie = true;
-          this.announce(pickNarratorLine('tie', this.rng), 240);
+          this.announce(pickNarratorLine('tie', this.rng), 220, true);
           this.pushSoundEvent('elim');
         }
       }
@@ -1694,6 +1756,8 @@ export class GameSimulation {
       });
     }
 
+    const ruleDef = this.roundRuleId ? getRoundRuleDef(this.roundRuleId) : null;
+
     return {
       tick: this.tick,
       mapId: this.mapId,
@@ -1702,6 +1766,8 @@ export class GameSimulation {
       roundNumber: this.roundNumber,
       roundElapsedTicks: this.roundElapsedTicks,
       roundsToWin: this.roundsToWin,
+      roundRuleId: this.roundRuleId,
+      roundRuleName: ruleDef ? ruleDef.name : null,
       roundWinnerId: this.roundWinnerId,
       roundTie: this.roundTie,
       matchWinnerId: this.matchWinnerId,

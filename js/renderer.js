@@ -3,7 +3,7 @@ import { ARENA_WIDTH, ARENA_HEIGHT, PHYSICS_BASE } from './config.js';
 import { getMapConfig } from './maps.js';
 import { WEAPONS } from './weapons.js';
 
-const MAX_PARTICLES = 180;
+const MAX_PARTICLES = 90;
 
 export class ArenaRenderer {
   constructor(canvas, settings = {}) {
@@ -27,22 +27,22 @@ export class ArenaRenderer {
     if (!events || events.length === 0) return;
     for (const ev of events) {
       if (ev.type === 'shake' && !this.settings.reduceShake) {
-        this.shake = Math.min(18, Math.max(this.shake, ev.intensity || 6));
+        this.shake = Math.min(7, Math.max(this.shake, (ev.intensity || 4) * 0.6));
       } else if (ev.type === 'flash' && !this.settings.reduceFlashes) {
-        this.flashAlpha = 0.28;
+        this.flashAlpha = 0.12;
         this.flashColor = ev.color || '#ffffff';
       } else if (ev.type === 'explosion') {
-        this.ringEffects.push({ x: ev.x, y: ev.y, r: 10, maxR: ev.radius || 140, color: ev.color || '#ff6b35', alpha: 0.9 });
-        this._spawnBurst(ev.x, ev.y, ev.color || '#ff9500', this.settings.reduceParticles ? 6 : 22, 420);
+        this.ringEffects.push({ x: ev.x, y: ev.y, r: 10, maxR: ev.radius || 135, color: ev.color || '#ff6b35', alpha: 0.85 });
+        this._spawnBurst(ev.x, ev.y, ev.color || '#ff9500', this.settings.reduceParticles ? 4 : 12, 340);
       } else if (ev.type === 'burst' || ev.type === 'elim') {
-        const count = ev.type === 'elim' ? (this.settings.reduceParticles ? 8 : 26) : (this.settings.reduceParticles ? 4 : 12);
-        this._spawnBurst(ev.x, ev.y, ev.color || '#ffffff', count, ev.type === 'elim' ? 460 : 280);
+        const count = ev.type === 'elim' ? (this.settings.reduceParticles ? 5 : 14) : (this.settings.reduceParticles ? 3 : 7);
+        this._spawnBurst(ev.x, ev.y, ev.color || '#ffffff', count, ev.type === 'elim' ? 380 : 220);
       } else if (ev.type === 'cone') {
-        this.coneEffects.push({ x: ev.x, y: ev.y, angle: ev.angle, range: ev.range, color: ev.color, ttl: 8 });
+        this.coneEffects.push({ x: ev.x, y: ev.y, angle: ev.angle, range: ev.range, color: ev.color, ttl: 7 });
       } else if (ev.type === 'wind_puff') {
-        this._spawnBurst(ev.x, ev.y, ev.color || '#00e5ff', this.settings.reduceParticles ? 2 : 5, 160);
+        this._spawnBurst(ev.x, ev.y, ev.color || '#00e5ff', this.settings.reduceParticles ? 1 : 3, 140);
       } else if (ev.type === 'grav_ring') {
-        this.ringEffects.push({ x: ev.x, y: ev.y, r: 90, maxR: 12, color: ev.color || '#b84dff', alpha: 0.75 });
+        this.ringEffects.push({ x: ev.x, y: ev.y, r: 90, maxR: 12, color: ev.color || '#b84dff', alpha: 0.7 });
       }
     }
   }
@@ -581,13 +581,24 @@ export class ArenaRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // Lava overlay
+    // Lava overlay (with clear telegraph before rising)
     if (snap.hazards && snap.hazards.lava) {
-      const ly = snap.hazards.lava.y;
-      ctx.fillStyle = 'rgba(255, 60, 15, 0.85)';
-      ctx.fillRect(0, ly, ARENA_WIDTH, ARENA_HEIGHT - ly + 40);
-      ctx.fillStyle = '#ffe600';
-      ctx.fillRect(0, ly, ARENA_WIDTH, 5);
+      const lava = snap.hazards.lava;
+      if (lava.warnTicks && lava.warnTicks > 0) {
+        const pulse = (snap.tick % 12 < 6) ? 0.45 : 0.22;
+        ctx.fillStyle = `rgba(255, 70, 20, ${pulse})`;
+        ctx.fillRect(0, ARENA_HEIGHT - 36, ARENA_WIDTH, 36);
+        ctx.fillStyle = '#ffe600';
+        ctx.font = '900 18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('▲ LAVA SUBINDO — SUBA NAS PLATAFORMAS! ▲', ARENA_WIDTH * 0.5, ARENA_HEIGHT - 12);
+      } else {
+        const ly = lava.y;
+        ctx.fillStyle = 'rgba(255, 52, 18, 0.88)';
+        ctx.fillRect(0, ly, ARENA_WIDTH, ARENA_HEIGHT - ly + 40);
+        ctx.fillStyle = '#ffe600';
+        ctx.fillRect(0, ly, ARENA_WIDTH, 5);
+      }
     }
 
     // Safe Zone Shrink (Inflação Imobiliária + Morte Súbita)
@@ -608,15 +619,30 @@ export class ArenaRenderer {
       ctx.strokeRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
     }
 
+    // Round-start Rule Vote banner (non-intrusive top-center prompt)
+    if (snap.phase === 'rule_vote') {
+      ctx.fillStyle = 'rgba(5, 7, 11, 0.32)';
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.fillStyle = '#ffe600';
+      ctx.font = '900 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`RODADA ${snap.roundNumber} — ESCOLHA A REGRA (1 / 2 / 3)`, ARENA_WIDTH * 0.5, 130);
+    }
+
     // Countdown overlay (non-blocking center text)
     if (snap.phase === 'countdown') {
       const sec = Math.ceil((snap.phaseTimerTicks || 1) / 60);
-      ctx.fillStyle = 'rgba(5, 7, 11, 0.42)';
+      ctx.fillStyle = 'rgba(5, 7, 11, 0.38)';
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
       ctx.fillStyle = '#ffe600';
       ctx.font = '900 112px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(String(sec), ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5 + 36);
+      if (snap.roundRuleName) {
+        ctx.fillStyle = '#00e5ff';
+        ctx.font = '900 26px sans-serif';
+        ctx.fillText(`REGRA: ${snap.roundRuleName.toUpperCase()}`, ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5 + 88);
+      }
     }
 
     // Screen flash
@@ -681,6 +707,26 @@ export class ArenaRenderer {
     ctx.moveTo(0, 10 * s);
     ctx.lineTo(legSwing, 23 * s);
     ctx.stroke();
+
+    // Subtle aim direction indicator for local player so shots & pushes are 100% intentional
+    if (isLocal && !p.isClone) {
+      const aimX = Math.cos(p.aimAngle || 0);
+      const aimY = Math.sin(p.aimAngle || 0);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 230, 0, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(aimX * 24 * s, -2 * s + aimY * 24 * s);
+      ctx.lineTo(aimX * 64 * s, -2 * s + aimY * 64 * s);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffe600';
+      ctx.beginPath();
+      ctx.arc(aimX * 68 * s, -2 * s + aimY * 68 * s, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Arms pointing toward aimAngle
     const ax = Math.cos(p.aimAngle || 0);

@@ -339,6 +339,20 @@ input[type="text"]:focus, select:focus {
   text-transform: uppercase;
 }
 
+.event-chip.rule-chip {
+  background: rgba(0, 229, 255, 0.2);
+  border: 1px solid var(--cyan);
+  color: var(--cyan);
+}
+
+.vote-desc {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
 .hud-top-right {
   display: flex;
   align-items: center;

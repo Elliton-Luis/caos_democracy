@@ -5,33 +5,30 @@ export const MAPS = {
   laboratorio: {
     id: 'laboratorio',
     name: 'O Laboratório',
-    desc: 'Simétrica, limpa e cheia de espaço para más decisões.',
-    theme: { bg: '#0c1018', grid: '#161e2e', plat: '#28364f', platTop: '#56d8ff', passable: '#364663' },
+    desc: 'Arena limpa com rotas verticais, bordas letais e espaço para emboscadas.',
+    theme: { bg: '#0c1018', grid: '#141c2b', plat: '#28364f', platTop: '#56d8ff', passable: '#364663' },
     bounds: { left: 20, right: ARENA_WIDTH - 20, top: 20, bottom: ARENA_HEIGHT + 70 },
-    hasWalls: true,
+    hasWalls: false,
     hasCeiling: true,
     spawns: [
-      { x: 250, y: 510 }, { x: 1030, y: 510 },
-      { x: 460, y: 380 }, { x: 820, y: 380 },
-      { x: 640, y: 240 }, { x: 350, y: 230 },
-      { x: 930, y: 230 }, { x: 640, y: 510 },
-      { x: 200, y: 340 }, { x: 1080, y: 340 },
+      { x: 300, y: 510 }, { x: 980, y: 510 },
+      { x: 460, y: 360 }, { x: 820, y: 360 },
+      { x: 640, y: 200 }, { x: 260, y: 360 },
+      { x: 1020, y: 360 }, { x: 640, y: 510 },
+      { x: 360, y: 200 }, { x: 920, y: 200 },
       { x: 520, y: 510 }, { x: 760, y: 510 },
     ],
     platforms: [
-      // Main lower deck (with side drop pits)
-      { id: 'floor_main', x: 180, y: 580, w: 920, h: 28, solid: true },
-      // Mid left/right passable platforms
-      { id: 'mid_l', x: 140, y: 440, w: 260, h: 18, passable: true },
-      { id: 'mid_r', x: 880, y: 440, w: 260, h: 18, passable: true },
-      // Center bridge
-      { id: 'center', x: 470, y: 340, w: 340, h: 20, passable: true },
-      // Upper platforms
-      { id: 'top_l', x: 240, y: 220, w: 220, h: 16, passable: true },
-      { id: 'top_r', x: 820, y: 220, w: 220, h: 16, passable: true },
-      // Side walls (solid pillars)
-      { id: 'wall_l', x: 20, y: 120, w: 26, h: 460, solid: true, isWall: true },
-      { id: 'wall_r', x: ARENA_WIDTH - 46, y: 120, w: 26, h: 460, solid: true, isWall: true },
+      // Main lower deck with generous lethal drop pits on both flanks for deliberate ledge plays
+      { id: 'floor_main', x: 220, y: 580, w: 840, h: 28, solid: true },
+      // Mid flank ledges (great for chase/escape & vertical climbs)
+      { id: 'mid_l', x: 130, y: 430, w: 230, h: 18, passable: true },
+      { id: 'mid_r', x: 920, y: 430, w: 230, h: 18, passable: true },
+      // Center contested bridge (prime weapon & ambush spot)
+      { id: 'center', x: 480, y: 350, w: 320, h: 20, passable: true },
+      // High-ground perches (escape lava & control center)
+      { id: 'top_l', x: 250, y: 235, w: 200, h: 16, passable: true },
+      { id: 'top_r', x: 830, y: 235, w: 200, h: 16, passable: true },
     ],
     hazards: [],
     presses: [],

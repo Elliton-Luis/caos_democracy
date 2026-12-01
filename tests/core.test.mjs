@@ -6,7 +6,7 @@ import { areEventsCompatible } from '../js/events.js';
 import { WEAPONS } from '../js/weapons.js';
 
 function createPlayingSim(playerCount = 2, opts = {}) {
-  const sim = new GameSimulation({ seed: 12345, ...opts });
+  const sim = new GameSimulation({ seed: 12345, skipRuleVote: true, ...opts });
   for (let i = 1; i <= playerCount; i++) {
     sim.addPlayer({ id: `p${i}`, name: `Player${i}`, color: '#00e5ff' });
   }
@@ -19,14 +19,15 @@ function createPlayingSim(playerCount = 2, opts = {}) {
   return sim;
 }
 
-test('Elimination by hazards (lava & out-of-bounds fall)', () => {
+test('Elimination by hazards (lava after telegraph & out-of-bounds fall)', () => {
   const sim = createPlayingSim(2);
   const p1 = sim.players.get('p1');
   const p2 = sim.players.get('p2');
   // Place p2 safely on center platform
   p2.x = 640; p2.y = 300; p2.vx = 0; p2.vy = 0;
-  // Place p1 into lava
+  // Place p1 into lava after telegraph expires
   sim.activateEvent('chao_lava');
+  sim.hazards.lava.warnTicks = 0;
   sim.hazards.lava.y = 500;
   p1.x = 500; p1.y = 520;
   sim.step();
@@ -130,7 +131,7 @@ test('Voting: duplicates, changes, ties, zero-votes, late votes & spectator voti
   assert.ok(res2.winnerIndex >= 0 && res2.winnerIndex < v2.options.length);
 });
 
-test('Event compatibility, modifier composition, cleanup & exact base restoration', () => {
+test('Event compatibility, max-2 cap, modifier composition, cleanup & exact base restoration', () => {
   assert.equal(areEventsCompatible('gravidade_demitida', 'newton_errado'), false);
   assert.equal(areEventsCompatible('complexo_grandeza', 'humildade_forcada'), false);
   assert.equal(areEventsCompatible('gravidade_demitida', 'recuo_irresponsavel'), true);
@@ -138,9 +139,12 @@ test('Event compatibility, modifier composition, cleanup & exact base restoratio
   const sim = createPlayingSim(2);
   sim.activateEvent('gravidade_demitida', 60);
   sim.activateEvent('recuo_irresponsavel', 120);
-  sim.activateEvent('complexo_grandeza', 60);
+  assert.equal(sim.activeEvents.length, 2);
 
-  assert.ok(sim.mods.gravityMult < 0.5);
+  // Activating a 3rd event retires the oldest so max simultaneous stays 2
+  sim.activateEvent('complexo_grandeza', 60);
+  assert.equal(sim.activeEvents.length, 2);
+  assert.equal(sim.mods.gravityMult, 1.0, 'Retired oldest event must restore gravity immediately');
   assert.equal(sim.mods.recoilMult, 3.0);
   assert.ok(sim.mods.scaleMult > 1.4);
 
@@ -149,8 +153,7 @@ test('Event compatibility, modifier composition, cleanup & exact base restoratio
     for (const p of sim.players.values()) { p.x = 640; p.y = 300; p.vy = 0; }
     sim.step();
   }
-  // Gravity and scale must be fully restored to 1.0 while recoil is still 3.0!
-  assert.equal(sim.mods.gravityMult, 1.0);
+  // Scale must be restored to 1.0 while recoil is still 3.0
   assert.equal(sim.mods.scaleMult, 1.0);
   assert.equal(sim.mods.recoilMult, 3.0);
 
@@ -162,6 +165,38 @@ test('Event compatibility, modifier composition, cleanup & exact base restoratio
   assert.equal(sim.mods.recoilMult, 1.0);
   assert.equal(sim.players.get('p1').scale, 1.0);
   assert.equal(sim.players.get('p1').mass, PHYSICS_BASE.playerMass);
+});
+
+test('Start-of-round Rule Vote selects rule (e.g. Gravidade = 1) and applies for the round', () => {
+  const sim = new GameSimulation({ seed: 42 });
+  for (let i = 1; i <= 4; i++) {
+    sim.addPlayer({ id: `p${i}`, name: `P${i}`, color: '#00e5ff' });
+  }
+  sim.startMatch({ mapId: 'laboratorio' });
+  assert.equal(sim.phase, 'rule_vote');
+  assert.ok(sim.voting.current);
+  assert.equal(sim.voting.current.kind, 'rule');
+  assert.equal(sim.voting.current.options.length, 3);
+
+  // Everyone votes for option 0
+  const chosenRule = sim.voting.current.options[0];
+  for (let i = 1; i <= 4; i++) {
+    assert.equal(sim.castVote(`p${i}`, 0, sim.voting.current.voteId).ok, true);
+  }
+
+  // Advance past rule_vote (5s) into countdown
+  for (let t = 0; t < MATCH_DEFAULTS.ruleVoteSeconds * TICK_RATE + 2; t++) {
+    sim.step();
+  }
+  assert.equal(sim.phase, 'countdown');
+  assert.equal(sim.roundRuleId, chosenRule);
+
+  // Advance past countdown into playing
+  for (let t = 0; t < MATCH_DEFAULTS.countdownSeconds * TICK_RATE + 2; t++) {
+    sim.step();
+  }
+  assert.equal(sim.phase, 'playing');
+  assert.equal(sim.roundRuleId, chosenRule);
 });
 
 test('Simultaneous eliminations in same tick declare round tie', () => {
