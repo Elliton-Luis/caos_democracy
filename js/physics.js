@@ -27,6 +27,7 @@ import {
 } from './events.js';
 import { VotingManager } from './voting.js';
 import { pickNarratorLine, computeFunnyAwards } from './narrator.js';
+import { segmentRect, lineOfSight } from './geometry.js';
 
 function createSeededRng(seed) {
   let s = seed >>> 0;
@@ -146,6 +147,11 @@ export class GameSimulation {
     }
     const p = createPlayer({ id, name, color, isBot, appearance });
     this.players.set(id, p);
+    if (this.mapCfg.deathmatch && this.phase === 'playing') {
+      const spawn = this.mapCfg.spawns[(this.players.size - 1) % this.mapCfg.spawns.length];
+      resetPlayerForRound(p, spawn);
+      this._equipSpawn(p);
+    }
     return p;
   }
 
@@ -186,6 +192,7 @@ export class GameSimulation {
       fireId: Math.max(p.input.fireId || 0, input.fireId || 0),
       grabId: Math.max(p.input.grabId || 0, input.grabId || 0),
       pickupId: Math.max(p.input.pickupId || 0, input.pickupId || 0),
+      reloadId: Math.max(p.input.reloadId || 0, input.reloadId || 0),
       throwId: Math.max(p.input.throwId || 0, input.throwId || 0),
     };
     p.lastInputTick = this.tick;
@@ -198,6 +205,62 @@ export class GameSimulation {
       if (p.alive) out.push(p);
     }
     return out;
+  }
+
+  _equipSpawn(p) {
+    p.weaponId = 'pistola';
+    p.ammo = WEAPONS.pistola.ammo;
+    p.protectedUntilTick = this.tick + 90;
+  }
+
+  _stepTunnels() {
+    for (const p of this.getAlivePlayers()) {
+      if (!p.input.down || this.tick < p.tunnelCooldownUntil) continue;
+      const entrance = (this.mapCfg.tunnels || []).find((t) => Math.hypot(t.x - p.x, t.y - p.y) < 48);
+      if (!entrance) continue;
+      const index = p.input.right ? entrance.exits.length - 1 : 0;
+      const dest = entrance.exits[index];
+      const { hw, hh } = getPlayerHalfSize(p);
+      const blocked = this.platforms.some((s) => s.active && !s.passable &&
+        dest.x + hw > s.x && dest.x - hw < s.x + s.w && dest.y + hh > s.y && dest.y - hh < s.y + s.h);
+      const occupied = this.getAlivePlayers().some((other) => other !== p && Math.hypot(other.x - dest.x, other.y - dest.y) < 50);
+      if (blocked || occupied) continue;
+      this.pushSoundEvent('tunnel', { x: p.x, y: p.y });
+      p.x = dest.x;
+      p.y = dest.y;
+      p.tunnelCooldownUntil = this.tick + 75;
+      this.pushSoundEvent('tunnel', { x: p.x, y: p.y });
+    }
+  }
+
+  _damage(target, amount, ownerId) {
+    if (!target.alive || this.tick < target.protectedUntilTick) return;
+    target.health = Math.max(0, target.health - amount);
+    target.lastHitBy = ownerId;
+    target.lastHitTick = this.tick;
+    target.hitFlashTicks = 8;
+    this.pushSoundEvent('impact', { x: target.x, y: target.y });
+  }
+
+  _fireHitscan(p, def) {
+    const angle = p.aimAngle + (this.rng() - 0.5) * 2 * def.spread;
+    const x2 = p.x + Math.cos(angle) * def.range;
+    const y2 = p.y + Math.sin(angle) * def.range;
+    let nearest = 1;
+    for (const wall of this.platforms) {
+      if (!wall.active || wall.passable) continue;
+      const t = segmentRect(p.x, p.y, x2, y2, wall);
+      if (t != null) nearest = Math.min(nearest, t);
+    }
+    let victim = null;
+    for (const other of this.getAlivePlayers()) {
+      if (other === p) continue;
+      const { hw, hh } = getPlayerHalfSize(other);
+      const t = segmentRect(p.x, p.y, x2, y2, { x: other.x - hw, y: other.y - hh, w: hw * 2, h: hh * 2 });
+      if (t != null && t < nearest) { nearest = t; victim = other; }
+    }
+    if (victim) this._damage(victim, def.damage, p.id);
+    this.pushSoundEvent('shotgun', { x: p.x, y: p.y });
   }
 
   getDifficultyPhase() {
@@ -301,6 +364,7 @@ export class GameSimulation {
     for (const p of this.players.values()) {
       const sp = spawns[idx % spawns.length];
       resetPlayerForRound(p, sp);
+      if (this.mapCfg.deathmatch) this._equipSpawn(p);
       idx++;
     }
 
@@ -424,7 +488,7 @@ export class GameSimulation {
     const started = this.voting.startVote(this, MATCH_DEFAULTS.voteDurationSeconds, 0, caller);
     if (!started) return { ok: false, reason: 'no-options' };
 
-    this.phase = 'vote_pause';
+    if (!this.mapCfg.deathmatch) this.phase = 'vote_pause';
     this.announce(`${caller.name}: ${pickNarratorLine('voteCalled', this.rng)}`, 210, true);
     this.pushSoundEvent('vote_start');
     return { ok: true, voteId: started.voteId };
@@ -523,7 +587,7 @@ export class GameSimulation {
       return;
     }
 
-    if (this.phase === 'vote_pause') {
+    if (this.phase === 'vote_pause' || (this.mapCfg.deathmatch && this.phase === 'playing' && this.voting.current)) {
       // Everything in the arena freezes dramatically while everyone votes!
       const v = this.voting.current;
       if (!v) {
@@ -562,7 +626,7 @@ export class GameSimulation {
         this.voteCooldownUntilTick = this.tick + MATCH_DEFAULTS.voteCooldownSeconds * TICK_RATE;
         this.phase = 'playing';
       }
-      return;
+      if (!this.mapCfg.deathmatch) return;
     }
 
     if (this.phase === 'countdown') {
@@ -570,6 +634,7 @@ export class GameSimulation {
       this._stepPlatforms();
       if (this.phaseTimerTicks <= 0) {
         this.phase = 'playing';
+        if (this.mapCfg.deathmatch) for (const p of this.players.values()) p.protectedUntilTick = this.tick + 90;
         this.pushSoundEvent('round_start');
       }
       return;
@@ -591,6 +656,26 @@ export class GameSimulation {
     // === PHASE === 'playing' ===
     this.roundElapsedTicks++;
 
+    if (this.mapCfg.deathmatch) {
+      for (const p of this.players.values()) {
+        if (!p.alive && this.tick >= p.respawnTick && p.connected) {
+          const living = this.getAlivePlayers();
+          const spawn = this.mapCfg.spawns.reduce((best, sp) => {
+            const distance = living.length ? Math.min(...living.map((other) => Math.hypot(sp.x - other.x, sp.y - other.y))) : Infinity;
+            return distance > best.distance ? { sp, distance } : best;
+          }, { sp: this.mapCfg.spawns[0], distance: -1 }).sp;
+          resetPlayerForRound(p, spawn);
+          this._equipSpawn(p);
+        }
+      }
+      if (this.roundElapsedTicks >= 300 * TICK_RATE || [...this.players.values()].some((p) => p.wins >= 25)) {
+        const ranked = [...this.players.values()].sort((a, b) => b.wins - a.wins);
+        this.matchWinnerId = ranked.length && (ranked.length === 1 || ranked[0].wins > ranked[1].wins) ? ranked[0].id : null;
+        this.phase = 'match_over';
+        return;
+      }
+    }
+
     // 1. Neutralize stale inputs from timed-out/disconnected players (> 1.5s without input in online)
     for (const p of this.players.values()) {
       if (!p.connected) {
@@ -610,7 +695,7 @@ export class GameSimulation {
     this._stepVotingAndEvents();
 
     // 4. Sudden Death after 90 seconds
-    if (!this.trainingMode && this.roundElapsedTicks >= MATCH_DEFAULTS.suddenDeathSeconds * TICK_RATE) {
+    if (!this.mapCfg.deathmatch && !this.trainingMode && this.roundElapsedTicks >= MATCH_DEFAULTS.suddenDeathSeconds * TICK_RATE) {
       if (!this.hazards.suddenDeathActive) {
         this.hazards.suddenDeathActive = true;
         this.announce(pickNarratorLine('suddenDeath', this.rng), 240, true);
@@ -640,7 +725,11 @@ export class GameSimulation {
     this.recomputeModifiers();
     for (const p of this.players.values()) {
       stepPlayerMovement(p, this.mods, this.platforms, this.tick, this.mods.invertedGravity);
+      if (this.mapCfg.deathmatch && p.alive && p.grounded && Math.abs(p.vx) > 100 && this.tick % 22 === 0) {
+        this.pushSoundEvent('footstep', { x: p.x, y: p.y });
+      }
     }
+    if (this.mapCfg.deathmatch) this._stepTunnels();
     this._stepGrabs();
     this._stepPlayerActions();
     this._stepRopes();
@@ -840,6 +929,15 @@ export class GameSimulation {
       }
 
       const wDef = p.weaponId ? WEAPONS[p.weaponId] : null;
+      if (this.mapCfg.deathmatch && wDef && inp.reloadId > p.lastReloadId) {
+        p.lastReloadId = inp.reloadId;
+        if (p.ammo < wDef.ammo && p.reloadTimer <= 0) p.reloadTimer = wDef.reloadTicks || 100;
+      }
+      if (this.mapCfg.deathmatch && wDef && (p.ammo <= 0 || p.reloadTimer > 0)) {
+        if (p.reloadTimer <= 0) p.reloadTimer = wDef.reloadTicks || 100;
+        if (--p.reloadTimer <= 0) p.ammo = wDef.ammo;
+        continue;
+      }
       if (wDef && p.ammo > 0) {
         const wantFire = wDef.continuous ? inp.fire : firePressed;
         if (wantFire && p.attackCooldown <= 0) {
@@ -883,6 +981,7 @@ export class GameSimulation {
     }
     p.weaponId = pk.weaponId;
     p.ammo = pk.ammo;
+    p.reloadTimer = 0;
     this.pushSoundEvent('pickup');
   }
 
@@ -964,6 +1063,7 @@ export class GameSimulation {
   _fireWeapon(p, def) {
     p.attackCooldown = def.cooldownTicks;
     p.ammo = Math.max(0, p.ammo - 1);
+    if (this.mapCfg.deathmatch) p.protectedUntilTick = 0;
 
     const ax = Math.cos(p.aimAngle);
     const ay = Math.sin(p.aimAngle);
@@ -972,16 +1072,20 @@ export class GameSimulation {
       applyImpulse(p, -ax * recoil, -ay * recoil, null, this.tick);
     }
 
-    if (def.id === 'escopeta') {
+    if (def.hitscan) {
+      this._fireHitscan(p, def);
+    } else if (def.id === 'escopeta') {
       for (const other of this.getAlivePlayers()) {
         if (other.id === p.id) continue;
+        if (this.mapCfg.deathmatch && this.tick < other.protectedUntilTick) continue;
         const dx = other.x - p.x;
         const dy = other.y - p.y;
         const dist = Math.hypot(dx, dy) || 1;
         if (dist <= def.range) {
           const angleDiff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - p.aimAngle), Math.cos(Math.atan2(dy, dx) - p.aimAngle)));
-          if (angleDiff <= def.coneRad) {
+          if (angleDiff <= def.coneRad && (!this.mapCfg.deathmatch || lineOfSight(p.x, p.y, other.x, other.y, this.platforms))) {
             const falloff = 1 - (dist / def.range) * 0.45;
+            if (this.mapCfg.deathmatch) this._damage(other, Math.round(70 * falloff), p.id);
             applyImpulse(other, ax * def.knockback * falloff, ay * def.knockback * falloff - 140, p.id, this.tick);
             p.stats.pushesLanded++;
             other.stats.timesPushed++;
@@ -990,7 +1094,7 @@ export class GameSimulation {
       }
       this.pushVisualEvent({ type: 'cone', x: p.x, y: p.y, angle: p.aimAngle, range: def.range, color: def.color });
       this.pushVisualEvent({ type: 'shake', intensity: 6 });
-      this.pushSoundEvent('shotgun');
+      this.pushSoundEvent('shotgun', { x: p.x, y: p.y });
     } else if (def.id === 'foguetes') {
       this.projectiles.push({
         id: this.nextEntityId(),
@@ -1006,7 +1110,7 @@ export class GameSimulation {
         blastForce: def.explosionForce,
         color: def.color,
       });
-      this.pushSoundEvent('rocket');
+      this.pushSoundEvent('rocket', { x: p.x, y: p.y });
     } else if (def.id === 'martelo' || def.id === 'martelo_escolhido') {
       p.pushAnimTicks = 14;
       for (const other of this.getAlivePlayers()) {
@@ -1250,7 +1354,7 @@ export class GameSimulation {
       }
 
       // Remove if fallen out of arena
-      if (pk.y > ARENA_HEIGHT + 120 || pk.y < -200) {
+      if (pk.y > (this.mapCfg.height || ARENA_HEIGHT) + 120 || pk.y < -200) {
         this.pickups.splice(i, 1);
       }
     }
@@ -1260,31 +1364,31 @@ export class GameSimulation {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.ttl--;
+      const oldX = pr.x;
+      const oldY = pr.y;
       pr.x += pr.vx * DT;
       pr.y += pr.vy * DT;
 
-      let hit = pr.ttl <= 0 || pr.x < -50 || pr.x > ARENA_WIDTH + 50 || pr.y < -50 || pr.y > ARENA_HEIGHT + 50;
+      let hit = pr.ttl <= 0 || pr.x < -50 || pr.x > (this.mapCfg.width || ARENA_WIDTH) + 50 || pr.y < -50 || pr.y > (this.mapCfg.height || ARENA_HEIGHT) + 50;
       let hitPlayer = null;
 
       if (!hit) {
-        for (const p of this.getAlivePlayers()) {
-          if (p.id === pr.ownerId && pr.ttl > 170) continue;
-          if (p.id === pr.ownerId && pr.kind === 'swap') continue;
-          if (Math.hypot(p.x - pr.x, p.y - pr.y) < pr.radius + PHYSICS_BASE.playerRadius * p.scale) {
-            hit = true;
-            hitPlayer = p;
-            break;
-          }
-        }
-      }
-
-      if (!hit) {
+        let nearest = 1;
         for (const plat of this.platforms) {
           if (!plat.active) continue;
-          if (pr.x > plat.x && pr.x < plat.x + plat.w && pr.y > plat.y && pr.y < plat.y + plat.h) {
-            hit = true;
-            break;
-          }
+          const collision = segmentRect(oldX, oldY, pr.x, pr.y, plat);
+          if (collision != null && collision < nearest) { nearest = collision; hit = true; }
+        }
+        for (const p of this.getAlivePlayers()) {
+          if (p.id === pr.ownerId && (pr.ttl > 170 || pr.kind === 'swap')) continue;
+          const radius = pr.radius + PHYSICS_BASE.playerRadius * p.scale;
+          const collision = segmentRect(oldX, oldY, pr.x, pr.y, { x: p.x - radius, y: p.y - radius, w: 2 * radius, h: 2 * radius });
+          if (collision != null && collision < nearest) { nearest = collision; hit = true; hitPlayer = p; }
+        }
+        if (hit) {
+          const safe = Math.max(0, nearest - 0.01);
+          pr.x = oldX + (pr.x - oldX) * safe;
+          pr.y = oldY + (pr.y - oldY) * safe;
         }
       }
 
@@ -1322,7 +1426,10 @@ export class GameSimulation {
       const dy = p.y - y;
       const dist = Math.hypot(dx, dy) || 1;
       if (dist <= radius) {
+        if (this.mapCfg.deathmatch && p.id !== sourceId &&
+            (this.tick < p.protectedUntilTick || !lineOfSight(x, y, p.x, p.y, this.platforms))) continue;
         const factor = 1 - (dist / radius) * 0.55;
+        if (this.mapCfg.deathmatch && p.id !== sourceId) this._damage(p, Math.round(85 * factor), sourceId);
         const mult = p.id === sourceId ? 0.92 : 1.0; // allows awesome rocket jumps!
         applyImpulse(p, (dx / dist) * force * factor * mult, (dy / dist) * force * factor * mult - 130, sourceId, this.tick);
         if (p.id !== sourceId) {
@@ -1334,7 +1441,7 @@ export class GameSimulation {
     }
     this.pushVisualEvent({ type: 'explosion', x, y, radius, color });
     this.pushVisualEvent({ type: 'shake', intensity: 9 });
-    this.pushSoundEvent('explosion');
+    this.pushSoundEvent('explosion', { x, y });
   }
 
   _stepMines() {
@@ -1445,6 +1552,7 @@ export class GameSimulation {
     for (const p of this.getAlivePlayers()) {
       const { hw, hh } = getPlayerHalfSize(p);
       let cause = null;
+      if (this.mapCfg.deathmatch && p.health <= 0) cause = 'damage';
 
       // 1. Out of safe bounds / fall
       if (p.y - hh > bounds.bottom || p.x + hw < bounds.left || p.x - hw > bounds.right || p.y + hh < bounds.top - 90) {
@@ -1555,6 +1663,8 @@ export class GameSimulation {
       this._eliminatePlayer(p, cause);
     }
 
+    if (this.mapCfg.deathmatch) return;
+
     // In training mode, respawn eliminated players/bots after brief reset if alone, don't end match
     if (this.trainingMode) {
       if (eliminatedThisTick.length > 0) {
@@ -1599,6 +1709,7 @@ export class GameSimulation {
   _eliminatePlayer(p, cause) {
     p.alive = false;
     p.eliminatedTick = this.tick;
+    if (this.mapCfg.deathmatch) p.respawnTick = this.tick + 2 * TICK_RATE;
     p.revengeReadyTick = this.tick + PHYSICS_BASE.revengeDelayTicks;
     p.stats.deaths++;
 
@@ -1625,7 +1736,10 @@ export class GameSimulation {
     const hasKiller = p.lastHitBy && (this.tick - p.lastHitTick) <= 240;
     if (hasKiller) {
       const killer = this.players.get(p.lastHitBy);
-      if (killer) killer.stats.indirectKills++;
+      if (killer) {
+        killer.stats.indirectKills++;
+        if (this.mapCfg.deathmatch && killer !== p) killer.wins++;
+      }
     }
 
     // Spawn ragdoll limb particles
@@ -1754,6 +1868,9 @@ export class GameSimulation {
         connected: p.connected,
         wins: p.wins,
         alive: p.alive,
+        health: p.health,
+        respawnTick: p.respawnTick,
+        protectedUntilTick: p.protectedUntilTick,
         x: Math.round(p.x * 10) / 10,
         y: Math.round(p.y * 10) / 10,
         vx: Math.round(p.vx),

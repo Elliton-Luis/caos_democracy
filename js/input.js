@@ -10,6 +10,8 @@ export class InputManager {
     this.mouseDownLeft = false;
     this.mouseArenaX = ARENA_WIDTH * 0.5;
     this.mouseArenaY = ARENA_HEIGHT * 0.5;
+    this.camera = null;
+    this.mouseClient = null;
     this.enabled = false;
 
     this.state = createEmptyInput();
@@ -84,6 +86,7 @@ export class InputManager {
       if (code === this.keybinds.jump) this.state.jumpId++;
       if (code === this.keybinds.dash) this.state.dashId++;
       if (code === this.keybinds.pickup) this.state.pickupId++;
+      if (code === this.keybinds.reload) this.state.reloadId++;
       if (code === this.keybinds.throwItem) this.state.throwId++;
       if (code === this.keybinds.callVote && this.onCallVoteKey) this.onCallVoteKey();
       if (code === this.keybinds.vote1 && this.onVoteKey) this.onVoteKey(0);
@@ -99,8 +102,17 @@ export class InputManager {
 
   _updateMouseArenaPos(clientX, clientY) {
     if (!this.canvas) return;
+    this.mouseClient = { x: clientX, y: clientY };
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    if (this.camera) {
+      const world = this.camera.screenToWorld(clientX, clientY, rect);
+      if (world) {
+        this.mouseArenaX = world.x;
+        this.mouseArenaY = world.y;
+      }
+      return;
+    }
     // Account for aspect-preserving fit inside canvas
     const scale = Math.min(rect.width / ARENA_WIDTH, rect.height / ARENA_HEIGHT);
     const drawW = ARENA_WIDTH * scale;
@@ -137,6 +149,8 @@ export class InputManager {
   }
 
   sample(playerX, playerY) {
+    // The world point under a stationary cursor changes when the camera moves.
+    if (this.mouseClient) this._updateMouseArenaPos(this.mouseClient.x, this.mouseClient.y);
     const kb = this.keybinds;
     this.state.left = this.keys.has(kb.left);
     this.state.right = this.keys.has(kb.right);

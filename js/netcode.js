@@ -91,6 +91,7 @@ export class HostNetcode {
         fireId: Math.max(0, Math.floor(Number(msg.fid) || 0)),
         grabId: Math.max(0, Math.floor(Number(msg.gid) || 0)),
         pickupId: Math.max(0, Math.floor(Number(msg.pid) || 0)),
+        reloadId: Math.max(0, Math.floor(Number(msg.rid) || 0)),
         throwId: Math.max(0, Math.floor(Number(msg.tid) || 0)),
       };
       this.sim.setPlayerInput(playerId, cleanInput);
@@ -202,6 +203,7 @@ export class GuestNetcode {
       fid: input.fireId || 0,
       gid: input.grabId || 0,
       pid: input.pickupId || 0,
+      rid: input.reloadId || 0,
       tid: input.throwId || 0,
     };
   }

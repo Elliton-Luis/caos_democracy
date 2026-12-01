@@ -38,6 +38,7 @@ sound.setMuted(settings.muted);
 const canvas = $('game-canvas');
 const renderer = new ArenaRenderer(canvas, settings);
 const input = new InputManager(canvas, settings.keybinds);
+input.camera = renderer.camera;
 input.attach();
 
 // Persistent client token for reconnection slot restoration
@@ -55,7 +56,7 @@ let sim = null;
 let hostNet = null;
 let guestNet = null;
 let lobbyPlayers = []; // [{ id, name, color, ping, isHost }]
-let lobbyConfig = { mapId: 'laboratorio', roundsToWin: 3, chaosIntensity: 'normal' };
+let lobbyConfig = { mapId: 'industrial', roundsToWin: 3, chaosIntensity: 'normal' };
 let lastVoteRenderKey = '';
 let localSelectedVote = null;
 let lastRenderedSummary = null;
@@ -276,6 +277,7 @@ const KEYBIND_LABELS = {
   down: 'Descer',
   dash: 'Dash',
   pickup: 'Pegar arma',
+  reload: 'Recarregar',
   throwItem: 'Arremessar',
   callVote: 'Chamar votação',
   vote1: 'Voto 1',
@@ -322,6 +324,7 @@ function renderLobby() {
   const isHost = role === 'host';
   $('lobby-map').disabled = !isHost;
   $('lobby-rounds').disabled = !isHost;
+  $('lobby-rounds').parentElement.classList.toggle('hidden', lobbyConfig.mapId === 'industrial');
   $('lobby-chaos').disabled = !isHost;
   $('btn-start-match').classList.toggle('hidden', !isHost);
   $('lobby-map').value = lobbyConfig.mapId;
@@ -474,7 +477,8 @@ function handleGuestMessage(msg) {
     if (guestNet.dedupFxTick(msg.tick)) {
       if (msg.vfx) renderer.ingestVisualEvents(msg.vfx);
       if (msg.sfx) {
-        for (const s of msg.sfx) sound.play(s.type);
+        const listener = guestNet.currSnap && guestNet.currSnap.players.find((p) => p.id === localPlayerId);
+        for (const s of msg.sfx) sound.play(s.type, s, listener);
       }
     }
     return;
@@ -649,7 +653,7 @@ function loop(nowMs) {
       if (role === 'host' && hostNet) hostNet.enforceInputTimeouts();
       sim.step();
       renderer.ingestVisualEvents(sim.visualEvents);
-      for (const s of sim.soundEvents) sound.play(s.type);
+      for (const s of sim.soundEvents) sound.play(s.type, s, sim.players.get(localPlayerId));
       if (role === 'host' && hostNet) hostNet.broadcastTickUpdates();
 
       if (sim.phase === 'match_over' && !lastRenderedSummary) {
@@ -688,9 +692,10 @@ function loop(nowMs) {
 
 // ==================== HUD UPDATES ====================
 function updateHUD(snap) {
+  const deathmatch = snap.mapId === 'industrial';
   $('hud-round').textContent = snap.hazards && snap.hazards.suddenDeathActive
     ? 'MORTE SÚBITA!'
-    : `RODADA ${snap.roundNumber}`;
+    : deathmatch ? `TEMPO ${Math.floor(Math.max(0, 300 - snap.roundElapsedTicks / 60) / 60)}:${String(Math.floor(Math.max(0, 300 - snap.roundElapsedTicks / 60) % 60)).padStart(2, '0')}` : `RODADA ${snap.roundNumber}`;
 
   // Scores
   const scoresEl = $('hud-scores');
@@ -699,7 +704,7 @@ function updateHUD(snap) {
     const chip = document.createElement('div');
     chip.className = 'score-chip' + (p.alive ? '' : ' dead');
     chip.style.borderLeftColor = p.color;
-    chip.textContent = `${p.name} [${p.wins}/${snap.roundsToWin}]`;
+    chip.textContent = `${p.name} [${p.wins}/${deathmatch ? 25 : snap.roundsToWin}]`;
     scoresEl.appendChild(chip);
   }
 
@@ -733,13 +738,15 @@ function updateHUD(snap) {
   const me = snap.players.find((p) => p.id === localPlayerId);
   if (me) {
     const wDef = me.weaponId ? WEAPONS[me.weaponId] : null;
-    $('hud-weapon-name').textContent = wDef ? wDef.name.toUpperCase() : 'MÃOS LIMPAS (EMPURRÃO)';
+    $('hud-weapon-name').textContent = (deathmatch ? `VIDA ${me.health} · ` : '') + (wDef ? wDef.name.toUpperCase() : 'MÃOS LIMPAS (EMPURRÃO)');
     $('hud-weapon-ammo').textContent = wDef ? String(me.ammo) : '∞';
 
     const specEl = $('hud-spectator');
     if (!me.alive && snap.phase === 'playing') {
       specEl.classList.remove('hidden');
-      if (me.revengeUsed) {
+      if (deathmatch) {
+        specEl.textContent = `RENASCIMENTO EM ${Math.max(0, Math.ceil((me.respawnTick - snap.tick) / 60))}s`;
+      } else if (me.revengeUsed) {
         specEl.textContent = 'ESPECTADOR — Você ainda pode votar (1/2/3)!';
       } else if (me.revengeReadyTick != null && snap.tick >= me.revengeReadyTick) {
         specEl.textContent = 'VINGANÇA PÓSTUMA PRONTA — Clique em qualquer lugar da arena!';
@@ -773,7 +780,7 @@ function updateHUD(snap) {
   if (v) {
     voteEl.classList.remove('hidden');
     const isRuleVote = v.kind === 'rule';
-    $('vote-title').textContent = isRuleVote ? 'REGRA DO ROUND (1 / 2 / 3 / 4)' : 'PAUSA DEMOCRÁTICA! ESCOLHA O CAOS (1-4)';
+    $('vote-title').textContent = isRuleVote ? 'REGRA DO ROUND (1 / 2 / 3 / 4)' : 'VOTAÇÃO DEMOCRÁTICA (1-4)';
     const callerEl = $('vote-caller');
     if (v.callerName) {
       callerEl.textContent = `${v.callerName} abriu a votação!`;
@@ -861,6 +868,7 @@ $('btn-leave-lobby').onclick = () => {
 
 $('lobby-map').onchange = (e) => {
   lobbyConfig.mapId = e.target.value;
+  renderLobby();
   broadcastLobbyState();
 };
 $('lobby-rounds').onchange = (e) => {

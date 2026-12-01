@@ -439,14 +439,15 @@ input[type="text"]:focus, select:focus {
 /* VOTING PANEL (centered during freeze-frame pause so all 4 choices are crystal clear) */
 .vote-panel {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: min(540px, 92vw);
+  top: 80px;
+  left: auto;
+  right: 12px;
+  transform: none;
+  width: min(310px, 40vw);
   background: rgba(12, 16, 26, 0.96);
   border: 3px solid var(--accent);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
-  padding: 16px;
+  padding: 8px;
   z-index: 20;
 }
 
@@ -470,7 +471,7 @@ input[type="text"]:focus, select:focus {
 
 .vote-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 8px;
 }
 
@@ -480,7 +481,7 @@ input[type="text"]:focus, select:focus {
   align-items: center;
   background: #171e2e;
   border: 2px solid var(--panel-border);
-  padding: 10px 10px;
+  padding: 4px 6px;
   font-size: 13px;
   font-weight: 800;
   color: var(--text);

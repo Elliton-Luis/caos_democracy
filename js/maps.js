@@ -2,6 +2,50 @@
 import { ARENA_WIDTH, ARENA_HEIGHT } from './config.js';
 
 export const MAPS = {
+  industrial: {
+    id: 'industrial', name: 'Complexo Industrial',
+    desc: 'Depósitos, passarela, oficina e corredor subterrâneo.',
+    width: 2560, height: 960, deathmatch: true,
+    theme: { bg: '#141820', grid: '#202935', plat: '#39434c', platTop: '#f1a83b', passable: '#52616a' },
+    bounds: { left: 0, right: 2560, top: 0, bottom: 960 },
+    hasWalls: true, hasCeiling: true,
+    spawns: [
+      { x: 180, y: 650 }, { x: 2380, y: 650 }, { x: 800, y: 650 },
+      { x: 1760, y: 650 }, { x: 1120, y: 420 }, { x: 1440, y: 420 },
+      { x: 470, y: 800 }, { x: 2090, y: 800 },
+    ],
+    platforms: [
+      { id: 'ground', x: 0, y: 920, w: 2560, h: 40, solid: true },
+      { id: 'ceiling', x: 0, y: 0, w: 2560, h: 24, solid: true },
+      { id: 'left_wall', x: 0, y: 0, w: 24, h: 960, solid: true, isWall: true },
+      { id: 'right_wall', x: 2536, y: 0, w: 24, h: 960, solid: true, isWall: true },
+      // Broken main floor creates entrances to the underground corridor.
+      { id: 'floor_l', x: 24, y: 700, w: 550, h: 30, solid: true },
+      { id: 'floor_mid', x: 720, y: 700, w: 1120, h: 30, solid: true },
+      { id: 'floor_r', x: 1986, y: 700, w: 550, h: 30, solid: true },
+      { id: 'crate_l', x: 370, y: 620, w: 80, h: 80, solid: true },
+      { id: 'crate_c1', x: 1000, y: 630, w: 70, h: 70, solid: true },
+      { id: 'crate_c2', x: 1490, y: 630, w: 70, h: 70, solid: true },
+      { id: 'crate_r', x: 2110, y: 620, w: 80, h: 80, solid: true },
+      { id: 'shelf_l', x: 250, y: 500, w: 250, h: 18, passable: true },
+      { id: 'shelf_r', x: 2060, y: 500, w: 250, h: 18, passable: true },
+      { id: 'workshop', x: 560, y: 500, w: 230, h: 18, passable: true },
+      { id: 'control', x: 1770, y: 500, w: 230, h: 18, passable: true },
+      { id: 'catwalk', x: 940, y: 450, w: 680, h: 20, passable: true },
+      { id: 'lift_l', x: 790, y: 550, w: 140, h: 18, passable: true, move: { axis: 'y', amp: 90, speed: 1, phase: 0 } },
+      { id: 'lift_r', x: 1630, y: 550, w: 140, h: 18, passable: true, move: { axis: 'y', amp: 90, speed: 1, phase: Math.PI } },
+      { id: 'vent_l', x: 650, y: 300, w: 250, h: 18, passable: true },
+      { id: 'vent_r', x: 1660, y: 300, w: 250, h: 18, passable: true },
+    ],
+    tunnels: [
+      { x: 110, y: 660, exits: [{ x: 2440, y: 650 }] },
+      { x: 2450, y: 660, exits: [{ x: 120, y: 650 }] },
+      { x: 1200, y: 660, exits: [{ x: 1200, y: 400 }, { x: 1360, y: 400 }] },
+      { x: 1200, y: 400, exits: [{ x: 1200, y: 650 }] },
+      { x: 1360, y: 400, exits: [{ x: 1360, y: 650 }] },
+    ],
+    hazards: [], presses: [], disallowedEvents: [],
+  },
   laboratorio: {
     id: 'laboratorio',
     name: 'O Laboratório',

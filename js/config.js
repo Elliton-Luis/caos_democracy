@@ -23,7 +23,7 @@ export const MATCH_DEFAULTS = {
   eventTelegraphSeconds: 0.4,
   suddenDeathSeconds: 90,
   chaosIntensity: 'irresponsavel', // 'normal' | 'irresponsavel'
-  mapId: 'laboratorio',
+  mapId: 'industrial',
 };
 
 export const PHYSICS_BASE = {
@@ -87,6 +87,7 @@ export const DEFAULT_KEYBINDS = {
   down: 'KeyS',
   dash: 'Space',
   pickup: 'KeyE',
+  reload: 'KeyR',
   throwItem: 'KeyQ',
   callVote: 'KeyV',
   vote1: 'Digit1',

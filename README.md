@@ -1,8 +1,10 @@
-# MÁ IDEIA — Just Die + Caos Democrático
+# MÁ IDEIA — Tiro, plataformas e caos democrático
 
 **Controles simples. Consequências absurdas. Decisões questionáveis. Diversão imediata.**
 
-Um jogo multiplayer online P2P 100% estático no navegador (HTML5, CSS, JS vanilla, Canvas 2D, PeerJS/WebRTC e Web Audio API). Nenhuma arma causa dano direto: o objetivo é usar física, empurrões, agarrões, equipamentos absurdos e votações democráticas de catástrofes para ser o último sobrevivente.
+Jogo multiplayer P2P estático no navegador (HTML5, CSS, JavaScript, Canvas 2D, PeerJS/WebRTC e Web Audio API). No Complexo Industrial, dispute um mata-mata de 5 minutos ou 25 eliminações, com vida, armas, respawn e votação democrática. As arenas originais de sobrevivência continuam disponíveis.
+
+No mapa industrial, use **A/D** para mover, **W** para saltar, **Espaço** para dash, mouse para mirar e disparar, **E** para pegar armas e **R** para recarregar. Use **S** junto das entradas sinalizadas para atravessar passagens; segure direita para selecionar a segunda saída. O renascimento leva dois segundos e oferece proteção temporária até o jogador disparar.
 
 ---
 
@@ -10,9 +12,9 @@ Um jogo multiplayer online P2P 100% estático no navegador (HTML5, CSS, JS vanil
 
 - `index.html` / `style.css` — Interface minimalista de alto contraste (menu, lobby, HUD, votação, treinamento e resultados)
 - `js/config.js` — Constantes, física base, cores, teclas padrão e persistência de configurações
-- `js/maps.js` — 5 arenas compactas (*O Laboratório*, *A Fábrica de Acidentes*, *O Abismo*, *O Elevador*, *A Gambiarra*)
+- `js/maps.js` — Complexo Industrial e as cinco arenas originais
 - `js/player.js` — Movimentação responsiva (coyote time, jump buffer, salto duplo, dash, empurrão e agarrão)
-- `js/weapons.js` — 8 equipamentos sem dano direto (Escopeta, Lança-foguetes, Martelo, Soprador, Gancho, Arma Gravitacional, Pistola de Troca, Mina de Impulso)
+- `js/weapons.js` — Arsenal de tiro e equipamentos físicos originais
 - `js/events.js` — Catálogo modular com 33 catástrofes (Física, Ambiental, Sabotagem, Absurdo) e recálculo limpo de modificadores
 - `js/voting.js` — Sistema autoritativo de votação democrática em tempo real
 - `js/physics.js` — Simulação autoritativa em passo fixo de 60 Hz, morte súbita, vingança póstuma e bots de treinamento

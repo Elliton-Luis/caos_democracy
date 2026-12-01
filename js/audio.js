@@ -5,6 +5,7 @@ export class SoundEngine {
     this.ctx = null;
     this.volume = 0.7;
     this.muted = false;
+    this.spatial = null;
   }
 
   _ensureCtx() {
@@ -41,10 +42,10 @@ export class SoundEngine {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak * this.volume, now + 0.01);
+    gain.gain.linearRampToValueAtTime(gainPeak * this.volume * (this.spatial?.gain ?? 1), now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    this._connect(gain, ctx);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
@@ -67,17 +68,29 @@ export class SoundEngine {
     filter.frequency.setValueAtTime(filterFreq, ctx.currentTime);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(gainPeak * this.volume, ctx.currentTime);
+    gain.gain.setValueAtTime(Math.max(0.0001, gainPeak * this.volume * (this.spatial?.gain ?? 1)), ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    this._connect(gain, ctx);
     src.start();
   }
 
-  play(type) {
+  _connect(node, ctx) {
+    if (this.spatial && ctx.createStereoPanner) {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = this.spatial.pan;
+      node.connect(pan);
+      pan.connect(ctx.destination);
+    } else node.connect(ctx.destination);
+  }
+
+  play(type, source = null, listener = null) {
     if (this.muted || this.volume <= 0.001) return;
+    this.spatial = source && listener && Number.isFinite(source.x) && Number.isFinite(source.y)
+      ? { gain: Math.max(0.001, 1 - Math.hypot(source.x - listener.x, source.y - listener.y) / 1400), pan: Math.max(-1, Math.min(1, (source.x - listener.x) / 850)) }
+      : null;
     switch (type) {
       case 'push':
         this._tone(210, 95, 0.09, 'triangle', 0.24);
@@ -114,6 +127,12 @@ export class SoundEngine {
         break;
       case 'pickup':
         this._tone(440, 660, 0.08, 'triangle', 0.2);
+        break;
+      case 'tunnel':
+        this._tone(210, 420, 0.17, 'triangle', 0.18);
+        break;
+      case 'footstep':
+        this._tone(95, 65, 0.05, 'triangle', 0.08);
         break;
       case 'alert':
         this._tone(740, 740, 0.09, 'square', 0.2);

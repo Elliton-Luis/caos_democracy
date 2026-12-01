@@ -1,6 +1,10 @@
 // MÁ IDEIA — Equipment Catalog (Zero Direct Damage, 100% Physics & Sabotage)
 
 export const WEAPONS = {
+  pistola: { id: 'pistola', name: 'Pistola', short: 'PISTOLA', color: '#e4e7e9', ammo: 12, cooldownTicks: 12, recoil: 75, range: 900, damage: 25, reloadTicks: 75, spread: 0.025, hitscan: true, continuous: false, core: true },
+  rifle: { id: 'rifle', name: 'Rifle', short: 'RIFLE', color: '#b9e586', ammo: 24, cooldownTicks: 7, recoil: 65, range: 1050, damage: 19, reloadTicks: 105, spread: 0.035, hitscan: true, continuous: true, core: true },
+  submetralhadora: { id: 'submetralhadora', name: 'Submetralhadora', short: 'SMG', color: '#70e1db', ammo: 30, cooldownTicks: 5, recoil: 50, range: 650, damage: 13, reloadTicks: 90, spread: 0.08, hitscan: true, continuous: true, core: true },
+  sniper: { id: 'sniper', name: 'Sniper', short: 'SNIPER', color: '#c8b4f6', ammo: 5, cooldownTicks: 65, recoil: 220, range: 1500, damage: 80, reloadTicks: 125, spread: 0.005, hitscan: true, continuous: false, core: true },
   escopeta: {
     id: 'escopeta',
     name: 'Escopeta',

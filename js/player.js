@@ -20,6 +20,7 @@ export function createEmptyInput() {
     fireId: 0,
     grabId: 0,
     pickupId: 0,
+    reloadId: 0,
     throwId: 0,
   };
 }
@@ -55,6 +56,11 @@ export function createPlayer({ id, name, color, isBot = false, appearance = null
 
     // Round state
     alive: true,
+    health: 100,
+    respawnTick: 0,
+    protectedUntilTick: 0,
+    tunnelCooldownUntil: 0,
+    reloadTimer: 0,
     eliminatedTick: null,
     x: 640,
     y: 300,
@@ -111,6 +117,7 @@ export function createPlayer({ id, name, color, isBot = false, appearance = null
     lastFireId: 0,
     lastGrabId: 0,
     lastPickupId: 0,
+    lastReloadId: 0,
     lastThrowId: 0,
 
     // Visual animation state
@@ -121,6 +128,11 @@ export function createPlayer({ id, name, color, isBot = false, appearance = null
 
 export function resetPlayerForRound(player, spawn) {
   player.alive = true;
+  player.health = 100;
+  player.respawnTick = 0;
+  player.protectedUntilTick = 0;
+  player.tunnelCooldownUntil = 0;
+  player.reloadTimer = 0;
   player.eliminatedTick = null;
   player.x = spawn.x;
   player.y = spawn.y;

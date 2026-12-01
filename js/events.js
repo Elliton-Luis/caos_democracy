@@ -277,7 +277,8 @@ export const EVENT_CATALOG = {
     incompatible: [],
     params: { startY: ARENA_HEIGHT + 10, maxHeight: 205 },
     onStart: (ev, sim) => {
-      sim.hazards.lava = { active: true, y: ARENA_HEIGHT + 10, targetY: ARENA_HEIGHT - 205, riseSpeed: 24, warnTicks: 65 };
+      const height = sim.mapCfg.height || ARENA_HEIGHT;
+      sim.hazards.lava = { active: true, y: height + 10, targetY: height - 205, riseSpeed: 24, warnTicks: 65 };
     },
     onTick: (ev, sim) => {
       if (sim.hazards.lava) {
@@ -304,7 +305,7 @@ export const EVENT_CATALOG = {
     params: { spawnEveryTicks: 38 },
     onTick: (ev, sim) => {
       if ((sim.tick - ev.startTick) % 38 === 0) {
-        const x = 110 + sim.rng() * (ARENA_WIDTH - 220);
+        const x = 110 + sim.rng() * ((sim.mapCfg.width || ARENA_WIDTH) - 220);
         sim.fallingHazards.push({
           id: sim.nextEntityId(),
           x,
@@ -351,8 +352,8 @@ export const EVENT_CATALOG = {
     params: { length: 240, speed: 1.55 },
     onStart: (ev, sim) => {
       sim.hazards.blender = {
-        cx: ARENA_WIDTH * 0.5,
-        cy: ARENA_HEIGHT * 0.52,
+        cx: (sim.mapCfg.width || ARENA_WIDTH) * 0.5,
+        cy: (sim.mapCfg.height || ARENA_HEIGHT) * 0.52,
         length: 235,
         angle: sim.rng() * Math.PI * 2,
         speed: (sim.rng() < 0.5 ? 1 : -1) * 1.45,
@@ -422,7 +423,7 @@ export const EVENT_CATALOG = {
     onStart: (ev, sim) => {
       const fromLeft = sim.rng() < 0.5;
       sim.hazards.movingWall = {
-        x: fromLeft ? -30 : ARENA_WIDTH + 30,
+        x: fromLeft ? -30 : (sim.mapCfg.width || ARENA_WIDTH) + 30,
         vx: fromLeft ? 125 : -125,
         w: 28,
         gapY: 220 + sim.rng() * 240,
@@ -450,8 +451,8 @@ export const EVENT_CATALOG = {
     params: {},
     onStart: (ev, sim) => {
       sim.hazards.blackHole = {
-        x: ARENA_WIDTH * 0.5,
-        y: ARENA_HEIGHT * 0.48,
+        x: (sim.mapCfg.width || ARENA_WIDTH) * 0.5,
+        y: (sim.mapCfg.height || ARENA_HEIGHT) * 0.48,
         pullRadius: 360,
         killRadius: 30,
         strength: 640,

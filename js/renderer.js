@@ -3,6 +3,8 @@ import { ARENA_WIDTH, ARENA_HEIGHT, PHYSICS_BASE } from './config.js';
 import { getMapConfig } from './maps.js';
 import { WEAPONS } from './weapons.js';
 import { drawCharacter } from './avatar.js';
+import { Camera } from './camera.js';
+import { lineOfSight } from './geometry.js';
 
 const MAX_PARTICLES = 90;
 
@@ -18,6 +20,7 @@ export class ArenaRenderer {
     this.flashColor = '#ffffff';
     this.coneEffects = [];
     this.ringEffects = [];
+    this.camera = new Camera();
   }
 
   updateSettings(settings) {
@@ -28,7 +31,7 @@ export class ArenaRenderer {
     if (!events || events.length === 0) return;
     for (const ev of events) {
       if (ev.type === 'shake' && !this.settings.reduceShake) {
-        this.shake = Math.min(7, Math.max(this.shake, (ev.intensity || 4) * 0.6));
+        this.shake = Math.min(2, Math.max(this.shake, (ev.intensity || 4) * 0.2));
       } else if (ev.type === 'flash' && !this.settings.reduceFlashes) {
         this.flashAlpha = 0.12;
         this.flashColor = ev.color || '#ffffff';
@@ -88,6 +91,9 @@ export class ArenaRenderer {
     const ch = this.canvas.height;
     const mapCfg = getMapConfig(snap.mapId);
     const theme = mapCfg.theme;
+    const viewer = snap.players.find((p) => p.id === localPlayerId);
+    const visible = (x, y) => !mapCfg.deathmatch || !viewer || lineOfSight(viewer.x, viewer.y, x, y, snap.platforms);
+    this.camera.update(mapCfg, viewer, dtSec);
 
     // Step particles & effects
     this.shake = Math.max(0, this.shake - dtSec * 36);
@@ -124,22 +130,26 @@ export class ArenaRenderer {
     const sy = this.shake > 0.2 ? (Math.random() - 0.5) * this.shake * 2 : 0;
 
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(offsetX, offsetY, ARENA_WIDTH * scale, ARENA_HEIGHT * scale);
+    ctx.clip();
     ctx.translate(offsetX + sx * scale, offsetY + sy * scale);
     ctx.scale(scale, scale);
+    ctx.translate(-this.camera.x, -this.camera.y);
 
     // Arena background + subtle grid
     ctx.fillStyle = theme.bg;
-    ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+    ctx.fillRect(0, 0, mapCfg.width || ARENA_WIDTH, mapCfg.height || ARENA_HEIGHT);
     ctx.strokeStyle = theme.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 0; x <= ARENA_WIDTH; x += 64) {
+    for (let x = 0; x <= (mapCfg.width || ARENA_WIDTH); x += 64) {
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, ARENA_HEIGHT);
+      ctx.lineTo(x, mapCfg.height || ARENA_HEIGHT);
     }
-    for (let y = 0; y <= ARENA_HEIGHT; y += 64) {
+    for (let y = 0; y <= (mapCfg.height || ARENA_HEIGHT); y += 64) {
       ctx.moveTo(0, y);
-      ctx.lineTo(ARENA_WIDTH, y);
+      ctx.lineTo(mapCfg.width || ARENA_WIDTH, y);
     }
     ctx.stroke();
 
@@ -223,6 +233,16 @@ export class ArenaRenderer {
         ctx.setLineDash([]);
       }
       ctx.restore();
+    }
+
+    for (const tunnel of mapCfg.tunnels || []) {
+      ctx.strokeStyle = '#51d9cb';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(tunnel.x - 24, tunnel.y - 32, 48, 64);
+      ctx.fillStyle = '#bdf9ee';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('S + ←/→', tunnel.x, tunnel.y - 40);
     }
 
     // Factory presses
@@ -420,7 +440,7 @@ export class ArenaRenderer {
     for (const r of snap.ropes || []) {
       const a = snap.players.find((p) => p.id === r.aId);
       const b = snap.players.find((p) => p.id === r.bId);
-      if (a && b && a.alive && b.alive) {
+      if (a && b && a.alive && b.alive && visible(a.x, a.y) && visible(b.x, b.y)) {
         ctx.strokeStyle = '#ff4fd8';
         ctx.lineWidth = 4;
         ctx.setLineDash([8, 5]);
@@ -434,6 +454,7 @@ export class ArenaRenderer {
 
     // Grapple lines
     for (const g of snap.grapples || []) {
+      if (!visible(g.x1, g.y1) || !visible(g.x2, g.y2)) continue;
       ctx.strokeStyle = g.color || '#39ff14';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -444,6 +465,7 @@ export class ArenaRenderer {
 
     // Mines
     for (const m of snap.mines || []) {
+      if (!visible(m.x, m.y)) continue;
       ctx.fillStyle = m.armed ? '#ff2a55' : '#8892a8';
       ctx.beginPath();
       ctx.arc(m.x, m.y, 9, Math.PI, 0);
@@ -478,6 +500,7 @@ export class ArenaRenderer {
 
     // Clones (Fotocopiadora quebrada)
     for (const c of snap.clones || []) {
+      if (!visible(c.x, c.y)) continue;
       drawCharacter(ctx, {
         x: c.x,
         y: c.y,
@@ -494,6 +517,7 @@ export class ArenaRenderer {
 
     // Ragdoll debris
     for (const rg of ragdolls || []) {
+      if (!visible(rg.x, rg.y)) continue;
       ctx.save();
       ctx.translate(rg.x, rg.y);
       ctx.rotate(rg.angle);
@@ -519,6 +543,10 @@ export class ArenaRenderer {
         this.trails.delete(p.id);
         continue;
       }
+      if (p.id !== localPlayerId && !visible(p.x, p.y)) {
+        this.trails.delete(p.id);
+        continue;
+      }
       if (!this.settings.reduceParticles) {
         let tr = this.trails.get(p.id);
         if (!tr) { tr = []; this.trails.set(p.id, tr); }
@@ -539,6 +567,7 @@ export class ArenaRenderer {
 
     // Projectiles
     for (const pr of snap.projectiles || []) {
+      if (!visible(pr.x, pr.y)) continue;
       ctx.fillStyle = pr.color || '#ff3b5c';
       ctx.beginPath();
       ctx.arc(pr.x, pr.y, pr.kind === 'rocket' ? 7 : 6, 0, Math.PI * 2);
@@ -550,6 +579,7 @@ export class ArenaRenderer {
 
     // Shotgun cone flashes
     for (const ce of this.coneEffects) {
+      if (!visible(ce.x, ce.y)) continue;
       ctx.save();
       ctx.translate(ce.x, ce.y);
       ctx.rotate(ce.angle);
@@ -565,6 +595,7 @@ export class ArenaRenderer {
 
     // Explosion / gravity rings
     for (const rg of this.ringEffects) {
+      if (!visible(rg.x, rg.y)) continue;
       ctx.save();
       ctx.strokeStyle = rg.color;
       ctx.globalAlpha = Math.max(0, rg.alpha);
@@ -577,6 +608,7 @@ export class ArenaRenderer {
 
     // Particles
     for (const pt of this.particles) {
+      if (!visible(pt.x, pt.y)) continue;
       ctx.fillStyle = pt.color;
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
@@ -589,17 +621,17 @@ export class ArenaRenderer {
       if (lava.warnTicks && lava.warnTicks > 0) {
         const pulse = (snap.tick % 12 < 6) ? 0.45 : 0.22;
         ctx.fillStyle = `rgba(255, 70, 20, ${pulse})`;
-        ctx.fillRect(0, ARENA_HEIGHT - 36, ARENA_WIDTH, 36);
+        ctx.fillRect(0, (mapCfg.height || ARENA_HEIGHT) - 36, mapCfg.width || ARENA_WIDTH, 36);
         ctx.fillStyle = '#ffe600';
         ctx.font = '900 18px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('▲ LAVA SUBINDO — SUBA NAS PLATAFORMAS! ▲', ARENA_WIDTH * 0.5, ARENA_HEIGHT - 12);
+        ctx.fillText('▲ LAVA SUBINDO — SUBA NAS PLATAFORMAS! ▲', this.camera.x + ARENA_WIDTH * 0.5, (mapCfg.height || ARENA_HEIGHT) - 12);
       } else {
         const ly = lava.y;
         ctx.fillStyle = 'rgba(255, 52, 18, 0.88)';
-        ctx.fillRect(0, ly, ARENA_WIDTH, ARENA_HEIGHT - ly + 40);
+        ctx.fillRect(0, ly, mapCfg.width || ARENA_WIDTH, (mapCfg.height || ARENA_HEIGHT) - ly + 40);
         ctx.fillStyle = '#ffe600';
-        ctx.fillRect(0, ly, ARENA_WIDTH, 5);
+        ctx.fillRect(0, ly, mapCfg.width || ARENA_WIDTH, 5);
       }
     }
 
@@ -624,22 +656,22 @@ export class ArenaRenderer {
     // Freeze-frame dim during Round-Start Rule Vote or Emergency Pause Vote
     if (snap.phase === 'rule_vote' || snap.phase === 'vote_pause') {
       ctx.fillStyle = 'rgba(5, 7, 11, 0.56)';
-      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.fillRect(this.camera.x, this.camera.y, ARENA_WIDTH, ARENA_HEIGHT);
     }
 
     // Countdown overlay (non-blocking center text)
     if (snap.phase === 'countdown') {
       const sec = Math.ceil((snap.phaseTimerTicks || 1) / 60);
       ctx.fillStyle = 'rgba(5, 7, 11, 0.38)';
-      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.fillRect(this.camera.x, this.camera.y, ARENA_WIDTH, ARENA_HEIGHT);
       ctx.fillStyle = '#ffe600';
       ctx.font = '900 112px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(String(sec), ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5 + 36);
+      ctx.fillText(String(sec), this.camera.x + ARENA_WIDTH * 0.5, this.camera.y + ARENA_HEIGHT * 0.5 + 36);
       if (snap.roundRuleName) {
         ctx.fillStyle = '#00e5ff';
         ctx.font = '900 26px sans-serif';
-        ctx.fillText(`REGRA: ${snap.roundRuleName.toUpperCase()}`, ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5 + 88);
+        ctx.fillText(`REGRA: ${snap.roundRuleName.toUpperCase()}`, this.camera.x + ARENA_WIDTH * 0.5, this.camera.y + ARENA_HEIGHT * 0.5 + 88);
       }
     }
 
@@ -647,7 +679,7 @@ export class ArenaRenderer {
     if (this.flashAlpha > 0.01) {
       ctx.fillStyle = this.flashColor;
       ctx.globalAlpha = this.flashAlpha;
-      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.fillRect(this.camera.x, this.camera.y, ARENA_WIDTH, ARENA_HEIGHT);
       ctx.globalAlpha = 1;
     }
 
