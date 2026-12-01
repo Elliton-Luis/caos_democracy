@@ -4,6 +4,7 @@ import { GameSimulation } from '../js/physics.js';
 import { PHYSICS_BASE, TICK_RATE, MATCH_DEFAULTS } from '../js/config.js';
 import { areEventsCompatible } from '../js/events.js';
 import { WEAPONS } from '../js/weapons.js';
+import { sanitizeAppearance } from '../js/avatar.js';
 
 function createPlayingSim(playerCount = 2, opts = {}) {
   const sim = new GameSimulation({ seed: 12345, skipRuleVote: true, ...opts });
@@ -308,4 +309,30 @@ test('Posthumous Revenge: spectator-only, delayed, 1 use per round, impulse only
   assert.equal(sim.triggerPosthumousRevenge('p3', 640, 520).ok, true);
   // Second use in same round rejected
   assert.equal(sim.triggerPosthumousRevenge('p3', 640, 520).ok, false);
+});
+
+test('Character appearance sanitization and snapshot synchronization', () => {
+  const clean = sanitizeAppearance({
+    skinColor: '#ffd1a9',
+    hair: 'moicano',
+    hairColor: '#39ff14',
+    outfit: 'terno',
+    outfitColor: '#ff3b5c',
+    accessory: 'coroa',
+    face: 'doido',
+  });
+  assert.equal(clean.hair, 'moicano');
+  assert.equal(clean.accessory, 'coroa');
+  assert.equal(clean.outfit, 'terno');
+
+  // Invalid values safely fall back to defaults
+  const fallback = sanitizeAppearance({ hair: 'invalido', skinColor: 'not-a-hex' }, '#00e5ff');
+  assert.equal(fallback.skinColor, '#00e5ff');
+  assert.equal(fallback.hair, 'espetado');
+
+  const sim = new GameSimulation({ seed: 10, skipRuleVote: true });
+  sim.addPlayer({ id: 'p1', name: 'Estiloso', color: '#ff3b5c', appearance: clean });
+  const snap = sim.getSnapshot();
+  assert.equal(snap.players[0].appearance.hair, 'moicano');
+  assert.equal(snap.players[0].appearance.accessory, 'coroa');
 });

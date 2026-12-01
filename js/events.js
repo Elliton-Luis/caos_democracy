@@ -802,6 +802,7 @@ export const EVENT_CATALOG = {
             ownerId: p.id,
             color: p.color,
             name: p.name,
+            appearance: p.appearance || null,
             x: p.x + (k === 0 ? -34 : 34),
             y: p.y - 12,
             vx: (sim.rng() - 0.5) * 260,

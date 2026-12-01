@@ -1,6 +1,7 @@
 // MÁ IDEIA — Player State, Movement, Push & Grab Mechanics
 import { PHYSICS_BASE, DT, clamp } from './config.js';
 import { getWeaponDef } from './weapons.js';
+import { sanitizeAppearance } from './avatar.js';
 
 export function createEmptyInput() {
   return {
@@ -39,11 +40,13 @@ export function createPlayerStats() {
   };
 }
 
-export function createPlayer({ id, name, color, isBot = false }) {
+export function createPlayer({ id, name, color, isBot = false, appearance = null }) {
+  const cleanApp = sanitizeAppearance(appearance, color || '#00e5ff');
   return {
     id,
     name: name || 'Jogador',
-    color: color || '#00e5ff',
+    color: cleanApp.outfitColor || color || '#00e5ff',
+    appearance: cleanApp,
     isBot,
     connected: true,
     disconnectedAtTick: null,

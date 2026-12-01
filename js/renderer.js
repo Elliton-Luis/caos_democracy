@@ -2,6 +2,7 @@
 import { ARENA_WIDTH, ARENA_HEIGHT, PHYSICS_BASE } from './config.js';
 import { getMapConfig } from './maps.js';
 import { WEAPONS } from './weapons.js';
+import { drawCharacter } from './avatar.js';
 
 const MAX_PARTICLES = 90;
 
@@ -477,17 +478,18 @@ export class ArenaRenderer {
 
     // Clones (Fotocopiadora quebrada)
     for (const c of snap.clones || []) {
-      this._drawStickman(ctx, {
+      drawCharacter(ctx, {
         x: c.x,
         y: c.y,
         color: c.color,
         name: c.name,
+        appearance: c.appearance,
         scale: 1,
         aimAngle: 0,
         animPhase: snap.tick * 0.15,
         grounded: true,
         isClone: true,
-      }, false);
+      }, { isLocal: false, tick: snap.tick, showHud: true });
     }
 
     // Ragdoll debris
@@ -532,7 +534,7 @@ export class ArenaRenderer {
         }
         ctx.globalAlpha = 1;
       }
-      this._drawStickman(ctx, p, p.id === localPlayerId, snap.tick);
+      drawCharacter(ctx, p, { isLocal: p.id === localPlayerId, tick: snap.tick, showHud: true });
     }
 
     // Projectiles

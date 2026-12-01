@@ -18,6 +18,15 @@ import { SoundEngine } from './audio.js';
 import { InputManager } from './input.js';
 import { ArenaRenderer } from './renderer.js';
 import { pickNarratorLine } from './narrator.js';
+import {
+  HAIR_STYLES,
+  ACCESSORY_STYLES,
+  OUTFIT_STYLES,
+  FACE_STYLES,
+  sanitizeAppearance,
+  randomAppearance,
+  drawCharacter,
+} from './avatar.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -75,8 +84,81 @@ function getNickname() {
 }
 
 function getSelectedColorHex() {
-  const entry = PLAYER_COLORS[settings.colorIndex % PLAYER_COLORS.length] || PLAYER_COLORS[0];
-  return entry.hex;
+  return (settings.appearance && settings.appearance.outfitColor) || PLAYER_COLORS[settings.colorIndex % PLAYER_COLORS.length].hex;
+}
+
+function getLocalAppearance() {
+  settings.appearance = sanitizeAppearance(settings.appearance, getSelectedColorHex());
+  return { ...settings.appearance };
+}
+
+let previewTick = 0;
+function renderAvatarPreviews() {
+  previewTick++;
+  const app = getLocalAppearance();
+  const samplePlayer = {
+    x: 0,
+    y: 0,
+    color: app.outfitColor,
+    appearance: app,
+    scale: 1,
+    aimAngle: Math.sin(previewTick * 0.04) * 0.35,
+    animPhase: previewTick * 0.1,
+    grounded: true,
+    weaponId: 'escopeta',
+  };
+
+  const menuCanvas = $('menu-avatar-canvas');
+  if (menuCanvas && mode === 'menu') {
+    const ctx = menuCanvas.getContext('2d');
+    ctx.clearRect(0, 0, menuCanvas.width, menuCanvas.height);
+    drawCharacter(ctx, { ...samplePlayer, x: menuCanvas.width * 0.5, y: menuCanvas.height * 0.62 }, {
+      isLocal: false,
+      tick: previewTick,
+      showHud: false,
+      zoom: 1.55,
+    });
+  }
+
+  const modalEl = $('modal-avatar');
+  const bigCanvas = $('avatar-preview-canvas');
+  if (modalEl && !modalEl.classList.contains('hidden') && bigCanvas) {
+    const ctx = bigCanvas.getContext('2d');
+    ctx.clearRect(0, 0, bigCanvas.width, bigCanvas.height);
+    ctx.fillStyle = '#0c1018';
+    ctx.fillRect(0, 0, bigCanvas.width, bigCanvas.height);
+    // Floor platform preview
+    ctx.fillStyle = '#28364f';
+    ctx.fillRect(24, 184, 152, 14);
+    ctx.fillStyle = '#56d8ff';
+    ctx.fillRect(24, 184, 152, 3);
+    drawCharacter(ctx, { ...samplePlayer, x: bigCanvas.width * 0.5, y: 122 }, {
+      isLocal: false,
+      tick: previewTick,
+      showHud: false,
+      zoom: 2.65,
+    });
+  }
+  requestAnimationFrame(renderAvatarPreviews);
+}
+
+function syncAppearanceChange() {
+  saveSettings(settings);
+  const app = getLocalAppearance();
+  if (role === 'host') {
+    const me = lobbyPlayers.find((p) => p.id === localPlayerId);
+    if (me) {
+      me.color = app.outfitColor;
+      me.appearance = app;
+    }
+    broadcastLobbyState();
+    renderLobby();
+  } else if (role === 'guest') {
+    maIdeiaOnline.send(
+      { t: 'hello', clientToken, name: getNickname(), color: app.outfitColor, appearance: app },
+      { reliable: true }
+    );
+  }
 }
 
 // ==================== POPULATE UI SELECTS ====================
@@ -113,7 +195,7 @@ function initStaticUI() {
     trEv.appendChild(opt);
   }
 
-  // Color swatches
+  // Color swatches (quick outfit color change in lobby)
   const cp = $('lobby-colors');
   cp.innerHTML = '';
   PLAYER_COLORS.forEach((c, idx) => {
@@ -123,19 +205,59 @@ function initStaticUI() {
     btn.title = c.name;
     btn.onclick = () => {
       settings.colorIndex = idx;
-      saveSettings(settings);
+      settings.appearance.outfitColor = c.hex;
+      $('av-outfit-color').value = c.hex;
       cp.querySelectorAll('.color-swatch').forEach((el, i) => el.classList.toggle('selected', i === idx));
-      if (role === 'host') {
-        const me = lobbyPlayers.find((p) => p.id === localPlayerId);
-        if (me) me.color = c.hex;
-        broadcastLobbyState();
-        renderLobby();
-      } else if (role === 'guest') {
-        maIdeiaOnline.send({ t: 'hello', clientToken, name: getNickname(), color: c.hex }, { reliable: true });
-      }
+      syncAppearanceChange();
     };
     cp.appendChild(btn);
   });
+
+  // Character Creator selects & pickers
+  const fillSelect = (id, list) => {
+    const sel = $(id);
+    sel.innerHTML = '';
+    for (const item of list) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name;
+      sel.appendChild(opt);
+    }
+  };
+  fillSelect('av-hair', HAIR_STYLES);
+  fillSelect('av-acc', ACCESSORY_STYLES);
+  fillSelect('av-outfit', OUTFIT_STYLES);
+  fillSelect('av-face', FACE_STYLES);
+
+  const syncAvatarInputsFromSettings = () => {
+    const app = getLocalAppearance();
+    $('av-hair').value = app.hair;
+    $('av-hair-color').value = app.hairColor;
+    $('av-acc').value = app.accessory;
+    $('av-outfit').value = app.outfit;
+    $('av-outfit-color').value = app.outfitColor;
+    $('av-face').value = app.face;
+    $('av-skin-color').value = app.skinColor;
+  };
+  syncAvatarInputsFromSettings();
+
+  $('av-hair').onchange = (e) => { settings.appearance.hair = e.target.value; syncAppearanceChange(); };
+  $('av-hair-color').oninput = (e) => { settings.appearance.hairColor = e.target.value; syncAppearanceChange(); };
+  $('av-acc').onchange = (e) => { settings.appearance.accessory = e.target.value; syncAppearanceChange(); };
+  $('av-outfit').onchange = (e) => { settings.appearance.outfit = e.target.value; syncAppearanceChange(); };
+  $('av-outfit-color').oninput = (e) => { settings.appearance.outfitColor = e.target.value; syncAppearanceChange(); };
+  $('av-face').onchange = (e) => { settings.appearance.face = e.target.value; syncAppearanceChange(); };
+  $('av-skin-color').oninput = (e) => { settings.appearance.skinColor = e.target.value; syncAppearanceChange(); };
+
+  $('btn-open-avatar').onclick = () => { syncAvatarInputsFromSettings(); $('modal-avatar').classList.remove('hidden'); };
+  $('btn-lobby-avatar').onclick = () => { syncAvatarInputsFromSettings(); $('modal-avatar').classList.remove('hidden'); };
+  $('btn-avatar-random').onclick = () => {
+    settings.appearance = randomAppearance();
+    syncAvatarInputsFromSettings();
+    syncAppearanceChange();
+  };
+
+  renderAvatarPreviews();
 
   // Settings controls
   $('set-volume').value = Math.round(settings.volume * 100);
@@ -247,9 +369,9 @@ maIdeiaOnline.on({
   },
   onPeerJoin: (peerId) => {
     if (role === 'guest') {
-      // Introduce ourselves to host
+      // Introduce ourselves to host with full custom appearance
       maIdeiaOnline.send(
-        { t: 'hello', clientToken, name: getNickname(), color: getSelectedColorHex() },
+        { t: 'hello', clientToken, name: getNickname(), color: getSelectedColorHex(), appearance: getLocalAppearance() },
         { reliable: true }
       );
     } else if (role === 'host') {
@@ -299,20 +421,22 @@ maIdeiaOnline.on({
 function handleHostMessage(peerId, msg) {
   if (msg.t === 'hello') {
     const name = String(msg.name || 'Convidado').slice(0, 16);
-    const color = String(msg.color || PLAYER_COLORS[1].hex);
+    const appearance = sanitizeAppearance(msg.appearance, msg.color || PLAYER_COLORS[1].hex);
+    const color = appearance.outfitColor;
 
     // Update or add in lobby
     let existing = lobbyPlayers.find((p) => p.id === peerId);
     if (!existing) {
-      lobbyPlayers.push({ id: peerId, name, color, ping: 0, isHost: false, clientToken: msg.clientToken });
+      lobbyPlayers.push({ id: peerId, name, color, appearance, ping: 0, isHost: false, clientToken: msg.clientToken });
     } else {
       existing.name = name;
       existing.color = color;
+      existing.appearance = appearance;
     }
 
     // If match is already running, support reconnection!
     if (mode === 'playing' && hostNet && sim) {
-      const reg = hostNet.registerGuest(peerId, { clientToken: msg.clientToken, name, color });
+      const reg = hostNet.registerGuest(peerId, { clientToken: msg.clientToken, name, color, appearance });
       maIdeiaOnline.sendTo(peerId, { t: 'start', playerId: reg.player.id, config: lobbyConfig }, { reliable: true });
     } else {
       broadcastLobbyState();
@@ -368,7 +492,7 @@ async function createOnlineRoom() {
     await maIdeiaOnline.createRoom({ maxPeers: 8 });
     role = 'host';
     localPlayerId = maIdeiaOnline.selfId;
-    lobbyPlayers = [{ id: localPlayerId, name: nick, color: getSelectedColorHex(), ping: 0, isHost: true }];
+    lobbyPlayers = [{ id: localPlayerId, name: nick, color: getSelectedColorHex(), appearance: getLocalAppearance(), ping: 0, isHost: true }];
     showScreen('lobby');
     renderLobby();
     $('lobby-status').textContent = 'Compartilhe o link com seus amigos.';
@@ -413,9 +537,9 @@ function startOnlineMatchAsHost() {
 
   for (const lp of lobbyPlayers) {
     if (lp.isHost) {
-      sim.addPlayer({ id: lp.id, name: lp.name, color: lp.color });
+      sim.addPlayer({ id: lp.id, name: lp.name, color: lp.color, appearance: lp.appearance || getLocalAppearance() });
     } else {
-      hostNet.registerGuest(lp.id, { clientToken: lp.clientToken, name: lp.name, color: lp.color });
+      hostNet.registerGuest(lp.id, { clientToken: lp.clientToken, name: lp.name, color: lp.color, appearance: lp.appearance });
     }
   }
 
@@ -442,8 +566,8 @@ function startLocalTraining() {
     trainingMode: true,
     chaosIntensity: 'normal',
   });
-  sim.addPlayer({ id: localPlayerId, name: getNickname(), color: getSelectedColorHex() });
-  sim.addPlayer({ id: 'bot-1', name: 'Bot_1', color: PLAYER_COLORS[1].hex, isBot: true });
+  sim.addPlayer({ id: localPlayerId, name: getNickname(), color: getSelectedColorHex(), appearance: getLocalAppearance() });
+  sim.addPlayer({ id: 'bot-1', name: 'Bot_1', color: PLAYER_COLORS[1].hex, appearance: randomAppearance(), isBot: true });
   sim.startMatch({ mapId: sim.mapId });
   $('tr-add-bot').textContent = `+ BOT (${trainingBotCount}/3)`;
   $('training-bar').classList.remove('hidden');
@@ -819,7 +943,7 @@ $('tr-add-bot').onclick = () => {
   } else {
     trainingBotCount++;
     const col = PLAYER_COLORS[(trainingBotCount + 1) % PLAYER_COLORS.length].hex;
-    sim.addPlayer({ id: `bot-${trainingBotCount}`, name: `Bot_${trainingBotCount}`, color: col, isBot: true });
+    sim.addPlayer({ id: `bot-${trainingBotCount}`, name: `Bot_${trainingBotCount}`, color: col, appearance: randomAppearance(), isBot: true });
     sim.startRound();
   }
   $('tr-add-bot').textContent = `+ BOT (${trainingBotCount}/3)`;

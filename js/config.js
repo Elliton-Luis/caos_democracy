@@ -104,25 +104,49 @@ export const DEFAULT_SETTINGS = {
   reduceShake: false,
   reduceFlashes: false,
   keybinds: { ...DEFAULT_KEYBINDS },
+  appearance: {
+    skinColor: '#00e5ff',
+    hair: 'espetado',
+    hairColor: '#ffe600',
+    outfit: 'moletom',
+    outfitColor: '#ff3b5c',
+    accessory: 'oculos_escuros',
+    face: 'feliz',
+  },
 };
 
 const STORAGE_KEY = 'ma_ideia_settings_v1';
 
 export function loadSettings() {
   if (typeof localStorage === 'undefined') {
-    return { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
+    return {
+      ...DEFAULT_SETTINGS,
+      keybinds: { ...DEFAULT_KEYBINDS },
+      appearance: { ...DEFAULT_SETTINGS.appearance },
+    };
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
+    if (!raw) {
+      return {
+        ...DEFAULT_SETTINGS,
+        keybinds: { ...DEFAULT_KEYBINDS },
+        appearance: { ...DEFAULT_SETTINGS.appearance },
+      };
+    }
     const parsed = JSON.parse(raw);
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
       keybinds: { ...DEFAULT_KEYBINDS, ...(parsed.keybinds || {}) },
+      appearance: { ...DEFAULT_SETTINGS.appearance, ...(parsed.appearance || {}) },
     };
   } catch {
-    return { ...DEFAULT_SETTINGS, keybinds: { ...DEFAULT_KEYBINDS } };
+    return {
+      ...DEFAULT_SETTINGS,
+      keybinds: { ...DEFAULT_KEYBINDS },
+      appearance: { ...DEFAULT_SETTINGS.appearance },
+    };
   }
 }
 

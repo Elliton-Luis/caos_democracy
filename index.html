@@ -14,9 +14,16 @@
       <h1 class="logo">MÁ IDEIA</h1>
       <p class="subtitle">Controles simples. Consequências absurdas. Decisões questionáveis.</p>
 
-      <div class="field-row">
-        <label for="input-nick">SEU APELIDO</label>
-        <input id="input-nick" type="text" maxlength="16" placeholder="Ex: Vitima_01" autocomplete="off" />
+      <div class="menu-profile-row">
+        <div class="menu-avatar-box">
+          <canvas id="menu-avatar-canvas" width="96" height="110"></canvas>
+          <button id="btn-open-avatar" class="btn accent small-btn">PERSONALIZAR</button>
+        </div>
+        <div class="field-row" style="flex:1; margin-bottom:0;">
+          <label for="input-nick">SEU APELIDO</label>
+          <input id="input-nick" type="text" maxlength="16" placeholder="Ex: Vitima_01" autocomplete="off" />
+          <span class="hint-text">Tudo liberado e salvo automaticamente!</span>
+        </div>
       </div>
 
       <div class="menu-actions">
@@ -60,7 +67,8 @@
           <h3>JOGADORES (<span id="lobby-player-count">0</span>)</h3>
           <ul id="lobby-players" class="player-list"></ul>
 
-          <h3>SUA COR</h3>
+          <h3>SEU PERSONAGEM</h3>
+          <button id="btn-lobby-avatar" class="btn accent full-btn" style="margin-top:0; margin-bottom:12px;">EDITAR PERSONAGEM</button>
           <div id="lobby-colors" class="color-picker"></div>
         </div>
 
@@ -185,6 +193,53 @@
           <li><strong>1 / 2 / 3 / 4</strong> — Votar na regra ou catástrofe (mesmo morto!)</li>
           <li><strong>Espectador:</strong> Clique na arena quando liberado para lançar a <em>Vingança Póstuma</em>.</li>
         </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CRIAR PERSONAGEM (TUDO LIVRE + SALVO NO LOCALSTORAGE) -->
+  <div id="modal-avatar" class="modal hidden">
+    <div class="modal-box avatar-modal-box">
+      <div class="modal-head">
+        <h2>CRIAR PERSONAGEM</h2>
+        <button class="btn icon-btn modal-close" data-close="modal-avatar">X</button>
+      </div>
+      <div class="avatar-editor-grid">
+        <div class="avatar-preview-col">
+          <canvas id="avatar-preview-canvas" width="200" height="230"></canvas>
+          <button id="btn-avatar-random" class="btn accent full-btn">ALEATÓRIO</button>
+          <button class="btn primary full-btn modal-close" data-close="modal-avatar">PRONTO & SALVAR</button>
+        </div>
+        <div class="avatar-controls-col">
+          <div class="setting-row">
+            <label for="av-hair">Cabelo</label>
+            <select id="av-hair"></select>
+          </div>
+          <div class="setting-row">
+            <label for="av-hair-color">Cor do Cabelo</label>
+            <input id="av-hair-color" type="color" />
+          </div>
+          <div class="setting-row">
+            <label for="av-acc">Acessório</label>
+            <select id="av-acc"></select>
+          </div>
+          <div class="setting-row">
+            <label for="av-outfit">Roupa</label>
+            <select id="av-outfit"></select>
+          </div>
+          <div class="setting-row">
+            <label for="av-outfit-color">Cor da Roupa</label>
+            <input id="av-outfit-color" type="color" />
+          </div>
+          <div class="setting-row">
+            <label for="av-face">Expressão</label>
+            <select id="av-face"></select>
+          </div>
+          <div class="setting-row">
+            <label for="av-skin-color">Cor do Corpo / Pele</label>
+            <input id="av-skin-color" type="color" />
+          </div>
+        </div>
       </div>
     </div>
   </div>

@@ -21,19 +21,20 @@ export class HostNetcode {
     this.snapshotCounter = 0;
   }
 
-  registerGuest(peerId, { clientToken, name, color }) {
+  registerGuest(peerId, { clientToken, name, color, appearance = null }) {
     // Reconnection check via persistent clientToken
     if (clientToken && this.clientTokenToPlayerId.has(clientToken)) {
       const existingId = this.clientTokenToPlayerId.get(clientToken);
       const restored = this.sim.reconnectPlayer(existingId);
       if (restored) {
+        if (appearance) restored.appearance = appearance;
         this.peerToPlayerId.set(peerId, existingId);
         return { player: restored, reconnected: true };
       }
     }
 
     const playerId = peerId;
-    const player = this.sim.addPlayer({ id: playerId, name, color });
+    const player = this.sim.addPlayer({ id: playerId, name, color, appearance });
     this.peerToPlayerId.set(peerId, playerId);
     if (clientToken) {
       this.clientTokenToPlayerId.set(clientToken, playerId);

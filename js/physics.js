@@ -134,16 +134,17 @@ export class GameSimulation {
     this.mapCfg = getMapConfig(mapId);
   }
 
-  addPlayer({ id, name, color, isBot = false }) {
+  addPlayer({ id, name, color, isBot = false, appearance = null }) {
     if (this.players.has(id)) {
       const existing = this.players.get(id);
       existing.connected = true;
       existing.disconnectedAtTick = null;
       if (name) existing.name = name;
       if (color) existing.color = color;
+      if (appearance) existing.appearance = appearance;
       return existing;
     }
-    const p = createPlayer({ id, name, color, isBot });
+    const p = createPlayer({ id, name, color, isBot, appearance });
     this.players.set(id, p);
     return p;
   }
@@ -1751,6 +1752,7 @@ export class GameSimulation {
         id: p.id,
         name: p.name,
         color: p.color,
+        appearance: p.appearance,
         isBot: p.isBot,
         connected: p.connected,
         wins: p.wins,
@@ -1839,6 +1841,7 @@ export class GameSimulation {
         id: c.id,
         color: c.color,
         name: c.name,
+        appearance: c.appearance || null,
         x: Math.round(c.x),
         y: Math.round(c.y),
       })),
